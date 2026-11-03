@@ -8,6 +8,7 @@ export const usersTable = sqliteTable("users_table", {
   key: text().notNull().default(String(crypto.randomUUID())).notNull(),
   username: text().notNull().unique(),
   password: text().notNull(),
+  role: text({ enum: ["admin", "user"] }).default("user"),
   createdAt: text().default(new Date().toISOString()),
 })
 
