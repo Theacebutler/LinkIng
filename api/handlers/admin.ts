@@ -3,8 +3,7 @@ import { db } from "../db";
 import { count, eq } from "drizzle-orm";
 import { screenshotStack } from "../utils/screenshot"
 
-export async function getNumUsers() {
-
+export async function admin() {
   const usersN = await db.select()
     .from(usersTable)
   const screenshotsN = await db.select().from(screenshotsTable);
