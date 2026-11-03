@@ -1,5 +1,9 @@
 import getUserKeyFromDB from "../utils/getUserKey";
 import { withAuth, type AuthenticatedRequest } from "../utils/token_gen";
+import { admin } from "./admin";
+import { db } from "../db";
+import { usersTable } from "../db/schema";
+import { eq } from "drizzle-orm";
 import { apiResourcesGet, apiResourcesPost, apiResourcesIdDelete, apiResourcesIdUpdate } from "./api_resources";
 
 export const getUserKey = withAuth(
@@ -30,3 +34,18 @@ export const deleteResource = withAuth(
     return apiResourcesIdDelete(request)
   }
 )
+
+export const authenticatedAdmin = withAuth(
+  async (request: AuthenticatedRequest): Promise<Response> => {
+    const owner = request.user?.sub
+    if (!owner) {
+      return Response.json({ error: "owner is required" }, 400);
+    }
+    const isAdmin = (await db.select().from(usersTable).where(eq(usersTable.username, owner)).limit(1))[0]?.role === "admin"
+    if (!isAdmin) {
+      return new Response("Unauthorized", { status: 401 })
+    }
+    return admin()
+  }
+)
+
