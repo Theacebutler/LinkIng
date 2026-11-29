@@ -17,7 +17,10 @@ export async function admin() {
     .leftJoin(resourcesTable, eq(resourcesTable.owner, usersTable.username))
     .groupBy(usersTable.id)
 
-  const screenshot_data = await db.select({ method: screenshotsTable.methodUsed })
+  const screenshot_data = await db.select({
+    method: screenshotsTable.methodUsed,
+    count: count(screenshotsTable.id),
+  })
     .from(screenshotsTable)
     .groupBy(screenshotsTable.methodUsed)
 
@@ -27,7 +30,7 @@ export async function admin() {
     screenshots_count: screenshotsN.length,
     resources_count: resourcesN.length,
     screenshotStackLenght,
-    mothods: screenshot_data,
+    methods: screenshot_data,
     data,
   }))
 }

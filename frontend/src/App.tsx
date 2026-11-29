@@ -7,6 +7,7 @@ import Announcement from './components/Annououncement';
 import Landing from './pages/Landing';
 import LoginPage from './pages/LoginPage';
 import Dashboard from './pages/Dashboard';
+import AdminPage from './pages/AdminPage';
 
 import { useToast } from './hooks/useToast';
 import { useAuths } from './hooks/useAuths';
@@ -87,6 +88,7 @@ function App() {
                   setIsPopupOpen={setIsPopupOpen}
                 />
               } />
+              <Route path="/admin" element={<AdminPage isLogin={isLogin} />} />
               <Route path="*" element={<Landing isLogin={isLogin} />} />
             </Routes>
           </div>

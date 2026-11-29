@@ -24,6 +24,7 @@ authorization boundary.
    **Complete.**
 3. **Admin UI** — add `/admin`, authenticated data loading, login redirect, and
    a `403` access-denied state. The API guard remains authoritative.
+   **Complete.**
 4. **Release verification** — test anonymous, normal-user, admin, and role-
    revocation cases; document the production operator procedure.
 
@@ -67,3 +68,9 @@ when quoted. Neither command is run during API startup.
 - 2026-11-28: Completed step 2. The management tests and authorization tests
   pass (8 total); the unknown-user CLI path exits with failure without changing
   a role.
+- 2026-11-28: Started step 3. Building a dark resource-dashboard style admin
+  page using the existing card, border, and blue-accent design system.
+- 2026-11-28: Completed step 3. Added the `/admin` overview with workspace
+  metrics, user activity, screenshot-method details, loading feedback, login
+  redirect, and access-denied/error states. The frontend production build
+  succeeds.
