@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "bun run --hot index.ts",
     "start": "bun run index.ts",
+    "admin:grant": "bun run utils/manageAdmin.ts grant",
+    "admin:revoke": "bun run utils/manageAdmin.ts revoke",
     "gen": "bunx drizzle-kit generate",
     "mig": "bun run db/migrate.ts"
   },
