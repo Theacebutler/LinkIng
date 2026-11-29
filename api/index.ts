@@ -1,8 +1,7 @@
 import { apiResourcesOpts, apiAppleShortcutsPost, apiResourcesGetWithKey } from "./handlers/api_resources";
 import { apiResourceScreenshotGetImage } from "./handlers/api_resources_screenshots";
-import { getNumUsers } from "./handlers/admin_stats"
 
-import { getUserKey, addResource, deleteResource, getResources, updateResource } from "./handlers/protected";
+import { getUserKey, addResource, deleteResource, getResources, updateResource, authenticatedAdmin } from "./handlers/protected";
 import { config } from "./config";
 import { googleOAuthCallback, getRedirectUrl as googleOAuthLogin, login, logout, refresh, register } from "./handlers/auth";
 import { networkLogger } from "./utils/logger";
@@ -12,8 +11,8 @@ const server = Bun.serve({
   port: PORT,
   routes: {
     "/api/admin": {
-      GET: async () => {
-        return await getNumUsers();
+      GET: async (req) => {
+        return await authenticatedAdmin(req);
       }
     },
     "/api/users/register": {
