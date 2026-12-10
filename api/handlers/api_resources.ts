@@ -1,4 +1,4 @@
-import { desc, eq, and } from "drizzle-orm";
+import { desc, eq, and, inArray, isNotNull } from "drizzle-orm";
 import { db } from "../db";
 import { resourcesTable, screenshotsTable } from "../db/schema";
 import type { Resource, Screenshot } from "../shared/types";
@@ -8,6 +8,25 @@ import type { AuthenticatedRequest } from "../utils/token_gen";
 import { validateApiAccessUser } from "../utils/validateCred";
 import getOGinfo from "../utils/getOGInfo";
 import { networkLogger, screenshotLogger } from "../utils/logger";
+import { signThumbnailUrl } from "../utils/thumbnailUrl";
+
+type ResourceWithImage = (typeof resourcesTable.$inferSelect) & { imageUrl: string | null };
+
+/** Attach a signed thumbnail URL to each resource that has a screenshot. */
+async function withImageUrls(resources: (typeof resourcesTable.$inferSelect)[]): Promise<ResourceWithImage[]> {
+  if (resources.length === 0) return [];
+  const shots = await db.select({ resourceId: screenshotsTable.resourceId })
+    .from(screenshotsTable)
+    .where(and(
+      inArray(screenshotsTable.resourceId, resources.map((r) => r.id)),
+      isNotNull(screenshotsTable.image),
+    ));
+  const withImage = new Set(shots.map((s) => s.resourceId));
+  return resources.map((r) => ({
+    ...r,
+    imageUrl: withImage.has(r.id) ? signThumbnailUrl(r.id) : null,
+  }));
+}
 
 
 export async function apiResourcesGet(request: AuthenticatedRequest): Promise<Response> {
@@ -23,7 +42,7 @@ export async function apiResourcesGet(request: AuthenticatedRequest): Promise<Re
       .limit(100)
       .execute();
 
-    const res = Response.json(resources);
+    const res = Response.json(await withImageUrls(resources));
     res.headers.set("Access-Control-Allow-Origin", config.FRONTEND_URL as string);
     return res;
   } catch (e) {
@@ -105,7 +124,11 @@ export async function apiAppleShortcutsPost(req: Request): Promise<Response> {
   } else {
     addToScreenshotQ(newResource.resourceUrl, insertId)
   }
-  const out = { ...newResource, id: insertId };
+  const out = {
+    ...newResource,
+    id: insertId,
+    imageUrl: imageData && insertId != null ? signThumbnailUrl(insertId) : null,
+  };
   const res = Response.json(out);
   return res;
 }
@@ -129,7 +152,7 @@ export async function apiResourcesGetWithKey(req: Request): Promise<Response> {
       .where((resource) => eq(resource.owner, user))
       .orderBy(desc(resourcesTable.createdAt))
       .execute();
-    const res = Response.json(resources);
+    const res = Response.json(await withImageUrls(resources));
     return res;
   } catch (e) {
     networkLogger.error(e)
@@ -188,7 +211,11 @@ export async function apiResourcesPost(req: AuthenticatedRequest) {
   } else {
     addToScreenshotQ(newResource.resourceUrl, insertId)
   }
-  const out: Resource = { ...newResource, id: insertId };
+  const out: Resource & { imageUrl: string | null } = {
+    ...newResource,
+    id: insertId,
+    imageUrl: imageData && insertId != null ? signThumbnailUrl(insertId) : null,
+  };
   const res = Response.json(out);
   res.headers.set("Access-Control-Allow-Origin", config.FRONTEND_URL as string);
   return res;
