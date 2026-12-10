@@ -3,7 +3,7 @@ import { SignJWT, jwtVerify } from "jose";
 import { config } from "../config";
 import { createAccessToken, createRefreshToken, verifyRefreshToken, access_secret } from "../utils/jwt";
 import { db } from "../db";
-import { eq, isNull } from "drizzle-orm";
+import { eq, isNotNull, isNull } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import { generateState, OAuth2Client } from "oslo/oauth2"
 import { getStoredToken, revokeToken, revokeTokenFamily, storeRefreshToken } from "../utils/tokenStore";
@@ -438,7 +438,7 @@ export async function getRedirectUrl(request?: Request): Promise<Response> {
   const state = generateState()
   const url = await googleClient.createAuthorizationURL({
     state,
-    scopes: ["openid", "profile"],
+    scopes: ["openid", "profile", "email"],
   })
   const headers = new Headers({ "Content-Type": "application/json" });
   // Secure flag is added by serializeCookie based on environment.
@@ -451,6 +451,61 @@ export async function getRedirectUrl(request?: Request): Promise<Response> {
     }
   }
   return new Response(JSON.stringify({ redirectUrl: url.toString() }), { headers });
+}
+
+/**
+ * Find the account a Google identity belongs to. Exact ID match first.
+ * Accounts created before googleOauthId became text stored Google's
+ * 21-digit ID in an integer column, where it overflowed int64 and was
+ * rounded (the migration's CAST preserved e.g. "1.17534479513568e+20"),
+ * so an exact match can never find them. For those lossy rows, fall back
+ * to a numeric comparison with a relative tolerance (distinct Google IDs
+ * differ far earlier than 1e-9 relative), then to a verified email match
+ * when the stored ID is missing or lossy. Fuzzy/email hits heal the row
+ * back to the exact Google ID so later logins match exactly.
+ */
+async function findGoogleUser(googleId: string, email?: string | null): Promise<UserRow | undefined> {
+  const [exact] = await db.select().from(usersTable)
+    .where(eq(usersTable.googleOauthId, googleId)).limit(1);
+  if (exact) return exact;
+
+  const linked = await db.select().from(usersTable)
+    .where(isNotNull(usersTable.googleOauthId));
+  const incoming = Number(googleId);
+  const isLossy = (stored: string) => !/^\d+$/.test(stored);
+
+  if (Number.isFinite(incoming) && incoming !== 0) {
+    for (const row of linked) {
+      const stored = row.googleOauthId!;
+      if (!isLossy(stored)) continue;
+      const storedNum = Number(stored);
+      if (!Number.isFinite(storedNum)) continue;
+      if (Math.abs(storedNum - incoming) / Math.abs(incoming) < 1e-9) {
+        await db.update(usersTable).set({ googleOauthId: googleId }).where(eq(usersTable.id, row.id));
+        return { ...row, googleOauthId: googleId };
+      }
+    }
+  }
+
+  if (email) {
+    const match = linked.find((u) => u.email?.toLowerCase() === email.toLowerCase());
+    if (match && (!match.googleOauthId || isLossy(match.googleOauthId))) {
+      await db.update(usersTable).set({ googleOauthId: googleId }).where(eq(usersTable.id, match.id));
+      return { ...match, googleOauthId: googleId };
+    }
+  }
+  return undefined;
+}
+
+/** Google display name as username, suffixed until free (ignoring excludeUserId). */
+async function uniqueUsernameFromName(name: string, excludeUserId?: number): Promise<string> {
+  let username = name;
+  for (let attempts = 0; attempts < 10; attempts++) {
+    const clash = await getUserByUsername(username);
+    if (!clash || clash.id === excludeUserId) return username;
+    username = `${name}-${crypto.randomUUID().slice(0, 6)}`;
+  }
+  return username;
 }
 
 async function mergeUsers(canonical: UserRow, orphan: UserRow): Promise<UserRow> {
@@ -498,8 +553,7 @@ export async function googleOAuthCallback(req: Request): Promise<Response> {
   const { name, id, email } = res as GoogleUser
   const googleId = String(id)
 
-  const [googleUser] = await db.select().from(usersTable)
-    .where(eq(usersTable.googleOauthId, googleId)).limit(1);
+  const googleUser = await findGoogleUser(googleId, email);
 
   const linkUser = await userFromLinkCookie(req);
   let target: UserRow;
@@ -510,6 +564,22 @@ export async function googleOAuthCallback(req: Request): Promise<Response> {
       .set({ googleOauthId: googleId, email: email ?? linkUser.email, kind: "google" })
       .where(eq(usersTable.id, linkUser.id)).returning();
     target = updated!;
+    // A generated device_xxxx username is not an identity — adopt the
+    // Google display name so the account shows the person, and carry the
+    // device account's resources over to the new name.
+    if (name && /^device_[0-9a-f]{8}$/.test(target.username)) {
+      const newUsername = await uniqueUsernameFromName(name, target.id);
+      if (newUsername !== target.username) {
+        await db.run(sql`PRAGMA foreign_keys=OFF`);
+        try {
+          await db.update(resourcesTable).set({ owner: newUsername }).where(eq(resourcesTable.owner, target.username));
+          await db.update(usersTable).set({ username: newUsername }).where(eq(usersTable.id, target.id));
+        } finally {
+          await db.run(sql`PRAGMA foreign_keys=ON`);
+        }
+        target = (await getUserById(target.id)) ?? target;
+      }
+    }
   } else if (linkUser && googleUser) {
     // This Google account already exists separately: merge the device
     // account's resources/devices/sessions into it.
@@ -520,13 +590,7 @@ export async function googleOAuthCallback(req: Request): Promise<Response> {
     }
     target = googleUser;
   } else {
-    let username = name;
-    let suffix = 0;
-    while (await getUserByUsername(username)) {
-      suffix += 1;
-      username = `${name}-${crypto.randomUUID().slice(0, 6)}`;
-      if (suffix > 5) break;
-    }
+    const username = await uniqueUsernameFromName(name);
     const [created] = await db.insert(usersTable)
       .values({ username, kind: "google", password: null, googleOauthId: googleId, email: email ?? null })
       .returning();
