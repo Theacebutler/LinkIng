@@ -3,11 +3,10 @@ import { config } from "../config";
 
 
 
-
 export interface TokenPayload extends JWTPayload {
   sub: string;
+  uid?: number;
   type: "access" | "refresh";
-  // email: string,
   jti: string
 }
 
@@ -15,14 +14,15 @@ export const access_secret = new TextEncoder().encode(config.JWT_SECRET)
 export const refresh_secret = new TextEncoder().encode(config.REFRESH_SECRET)
 
 
-function ranbomTokenID(): string {
+function randomTokenID(): string {
   return crypto.randomUUID()
 }
 
-export async function createAccessToken(username: string): Promise<string> {
-  const tokenID = ranbomTokenID();
+export async function createAccessToken(username: string, userId?: number): Promise<string> {
+  const tokenID = randomTokenID();
   const token = await new SignJWT({
     sub: username,
+    ...(userId !== undefined ? { uid: userId } : {}),
     type: "access",
     jti: tokenID,
   })
@@ -35,10 +35,11 @@ export async function createAccessToken(username: string): Promise<string> {
 
   return token
 }
-export async function createRefreshToken(username: string): Promise<{ refreshToken: string, tokenID: string }> {
-  const tokenID = ranbomTokenID();
+export async function createRefreshToken(username: string, userId?: number): Promise<{ refreshToken: string, tokenID: string }> {
+  const tokenID = randomTokenID();
   const refreshToken = await new SignJWT({
     sub: username,
+    ...(userId !== undefined ? { uid: userId } : {}),
     type: "refresh",
     jti: tokenID,
   })

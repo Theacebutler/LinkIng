@@ -6,7 +6,7 @@ import { fetchWithAuth } from '../utils/authClient';
 const VITE_API_URL = config.VITE_API_URL
 
 
-export function useResources() {
+export function useResources(enabled: boolean = true) {
   const [resources, setResources] = useState<Resource[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -71,8 +71,8 @@ export function useResources() {
   };
 
   useEffect(() => {
-    fetchResources();
-  }, []);
+    if (enabled) fetchResources();
+  }, [enabled]);
 
   return {
     resources,

@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { apiAppleShortcutsPost } from "../handlers/api_resources";
 import { register, login } from "../handlers/auth";
 import { getUserKey } from "../handlers/protected";
+import { extractAccessToken } from "./testAuth";
 
 const TEST_USER = `test-user-${Math.random().toString(36).substring(7)}`
 const TEST_PASSWORD = "test-password"
@@ -22,10 +23,9 @@ beforeAll(async () => {
     })
   })
   await register(mockRequest)
-  await login(mockRequest)
+  await login(new Request(mockRequest.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: TEST_USER, password: TEST_PASSWORD }) }))
     .then(async (res) => {
-      const data = await res.json() as { accessToken: string };
-      token = data.accessToken
+      token = extractAccessToken(res)
     })
 })
 
