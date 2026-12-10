@@ -39,13 +39,14 @@ export default async function handleFaildScreenshots() {
     screenshotLogger.trace({ action: 'no url to retry', resourceId: failed.screenshots_table.resourceId })
     return
   }
-  const { imageData, width, height } = await getOGinfo(url)
+  const { imageData, contentType, width, height } = await getOGinfo(url)
   if (imageData) {
     try {
       await db.update(screenshotsTable)
         .set({
           hasImage: 0,
           image: imageData,
+          contentType,
           width,
           height
         })

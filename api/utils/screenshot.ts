@@ -4,6 +4,7 @@ import { screenshotsTable } from "../db/schema";
 import formatMemoryUsage, { highCPUload } from "./formatMemoryUsage";
 import handleFaildScreenshots from "./screenshotsRetry";
 import { screenshotLogger } from "./logger";
+import { toWebpThumbnail } from "./resizeThumbnail";
 
 export type ScreenshotJob = { timeAdded: number, url: string, resourceId: number, isDone: boolean, timesTried: number }
 export const screenshotStack: ScreenshotJob[] = []
@@ -110,11 +111,15 @@ async function screenshot(url: string, resourceId: number): Promise<void> {
   } finally {
     view.close()
   }
+  const thumb = await toWebpThumbnail(Buffer.from(image, "base64"))
   try {
     await db.insert(screenshotsTable).values({
       resourceId,
-      image,
-      hasImage: image ? 0 : 1,
+      image: thumb.image,
+      contentType: thumb.contentType,
+      width: thumb.width || undefined,
+      height: thumb.height || undefined,
+      hasImage: thumb.image ? 0 : 1,
       methodUsed: "puppeteer"
     })
   } catch (err) {

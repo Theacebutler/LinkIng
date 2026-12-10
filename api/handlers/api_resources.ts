@@ -76,7 +76,7 @@ export async function apiAppleShortcutsPost(req: Request): Promise<Response> {
     createdAt: new Date().toISOString(),
     owner: body.owner,
   };
-  const { imageData, title } = await getOGinfo(body.resourceUrl)
+  const { imageData, contentType, width, height, title } = await getOGinfo(body.resourceUrl)
   if (!body.title && title) {
     newResource.title = title
   } else if (!body.title && !title) {
@@ -94,6 +94,9 @@ export async function apiAppleShortcutsPost(req: Request): Promise<Response> {
       resourceId: insertId as number,
       hasImage: 0,
       image: imageData,
+      contentType,
+      width,
+      height,
       methodUsed: "openGraph"
     }
     await db.insert(screenshotsTable)
@@ -152,7 +155,7 @@ export async function apiResourcesPost(req: AuthenticatedRequest) {
   if (!body.resourceUrl) {
     return Response.json({ error: "resourceUrl is required" }, 400);
   }
-  const { imageData, title } = await getOGinfo(body.resourceUrl)
+  const { imageData, contentType, width, height, title } = await getOGinfo(body.resourceUrl)
   if (!body.title && title) {
     body.title = title
   }
@@ -174,6 +177,9 @@ export async function apiResourcesPost(req: AuthenticatedRequest) {
       resourceId: insertId as number,
       hasImage: 0,
       image: imageData,
+      contentType,
+      width,
+      height,
       methodUsed: "openGraph"
     }
     await db.insert(screenshotsTable)
