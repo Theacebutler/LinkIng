@@ -15,7 +15,8 @@ mock.module("oslo/oauth2", () => ({
   },
 }));
 
-import { getRedirectUrl, googleOAuthCallback } from "../handlers/auth";
+import { bootstrapDevice, getRedirectUrl, googleOAuthCallback } from "../handlers/auth";
+import { extractCookie } from "./testAuth";
 import { parseCookies } from "../utils/cookies";
 
 const OAUTH_TEST_USER = `oauth-test-${Math.random().toString(36).substring(7)}`;
@@ -220,5 +221,57 @@ describe("end-to-end OAuth state flow", () => {
     expect(callbackRes.status).toBe(400);
     const data = await callbackRes.json() as { error: string };
     expect(data.error).toContain("mismatch");
+  });
+});
+
+describe("Google linking to a device account", () => {
+  const LINK_USER = `oauth-link-${Math.random().toString(36).substring(7)}`;
+  const originalFetch2 = globalThis.fetch;
+
+  beforeAll(() => {
+    globalThis.fetch = mock(async (url: string | URL | Request) => {
+      if (url.toString().includes("googleapis.com")) {
+        return new Response(JSON.stringify({
+          id: `g-${LINK_USER}`,
+          name: LINK_USER,
+          email: "linker@example.com",
+          given_name: "Link",
+          family_name: "User",
+          picture: "",
+        }));
+      }
+      return new Response("{}");
+    }) as unknown as typeof globalThis.fetch;
+  });
+
+  afterAll(() => {
+    globalThis.fetch = originalFetch2;
+  });
+
+  test("callback attaches Google to the device user instead of creating a new account", async () => {
+    const boot = await bootstrapDevice(new Request("http://localhost:3000/api/auth/device", {
+      method: "POST",
+      headers: { "User-Agent": "google-link-device" },
+    }));
+    const deviceData = await boot.clone().json() as { user: { id: number; kind: string } };
+    expect(deviceData.user.kind).toBe("device");
+    const cookies = extractCookie(boot, "linking_device");
+
+    const redirectRes = await getRedirectUrl(new Request("http://localhost:3000/api/auth/google/login", {
+      headers: { Cookie: `linking_device=${cookies}` },
+    }));
+    const linkCookie = extractCookie(redirectRes, "oauth_link");
+    expect(linkCookie).toBeDefined();
+
+    const callbackReq = new Request(
+      "http://localhost:5173/?code=link-code&state=test-state-abc123",
+      { headers: { Cookie: `oauth_state=test-state-abc123; oauth_link=${linkCookie}` } },
+    );
+    const res = await googleOAuthCallback(callbackReq);
+    expect(res.status).toBe(200);
+    const data = await res.json() as { user: { id: number; kind: string; linkedGoogle: boolean } };
+    expect(data.user.id).toBe(deviceData.user.id);
+    expect(data.user.kind).toBe("google");
+    expect(data.user.linkedGoogle).toBe(true);
   });
 });
