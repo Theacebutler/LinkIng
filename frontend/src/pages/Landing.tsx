@@ -16,8 +16,8 @@ const GitHubIcon = () => (
 const steps = [
   {
     icon: <i className="fa-regular fa-user text-primary text-xl" />,
-    title: "Sign in",
-    desc: "Create an account or sign in with Google.",
+    title: "Just start",
+    desc: "This device is remembered automatically. Link Google or a password later to sync anywhere.",
   },
   {
     icon: <i className="fa-regular fa-bookmark text-primary text-xl" />,

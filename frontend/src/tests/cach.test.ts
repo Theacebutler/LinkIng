@@ -22,8 +22,14 @@ async function getAccessToken(): Promise<string> {
     body: JSON.stringify({ username, password }),
   });
   if (!res.ok) throw new Error(`login failed: ${res.status}`);
-  const data = (await res.json()) as { accessToken: string };
-  return data.accessToken;
+  await res.json().catch(() => null);
+  // Tokens are HttpOnly cookies now; extract the access token from Set-Cookie.
+  const setCookies = (res.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie?.() ?? [res.headers.get("Set-Cookie") ?? ""];
+  for (const cookie of setCookies) {
+    const match = cookie.match(/accessToken=([^;]+)/);
+    if (match) return match[1];
+  }
+  throw new Error("No accessToken cookie in login response");
 }
 
 async function getImageUrl(token: string): Promise<string> {

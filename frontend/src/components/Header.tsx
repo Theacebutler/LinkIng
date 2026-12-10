@@ -1,4 +1,5 @@
-import { useAuths } from "../hooks/useAuths";
+import { Link } from "react-router-dom";
+import { useAuth } from "../hooks/useAuth";
 import Announcment from "./Annououncement";
 const DetailsIcon = () => (
   <svg
@@ -43,7 +44,7 @@ const Wordmark = () => (
 );
 
 export function Header({ isPopupOpen: isOpen, setIsPopupOpen: setIsOpen }: { isPopupOpen: boolean; setIsPopupOpen: (isOpen: boolean) => void }) {
-  const { isLogin } = useAuths()
+  const { user } = useAuth()
   return (
     <header className="sticky top-0 z-30 bg-bg/85 backdrop-blur-md ">
       <div className="max-w-350 mx-auto flex  justify-between items-center gap-3 px-4 md:px-6 py-3">
@@ -53,16 +54,25 @@ export function Header({ isPopupOpen: isOpen, setIsPopupOpen: setIsOpen }: { isP
         <div className="hidden md:block flex-1 min-w-0">
           <Announcment />
         </div>
-        {
-          isLogin ?
+        <div className="flex items-center gap-2">
+          {user && (
+            <Link
+              to="/login"
+              className="text-xs font-medium text-text-soft hover:text-text border border-border rounded-lg px-2.5 py-1.5 transition-colors"
+            >
+              {user.kind === "device" ? "Link account to sync" : user.username}
+            </Link>
+          )}
+          {user && (
             <button
               onClick={() => setIsOpen(!isOpen)}
               className="xl:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg text-text-soft hover:text-text hover:bg-surface transition-colors"
               aria-label="Toggle details"
             >
               {isOpen ? <CloseIcon /> : <DetailsIcon />}
-            </button> : null
-        }
+            </button>
+          )}
+        </div>
       </div>
     </header>
   );

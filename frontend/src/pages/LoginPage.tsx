@@ -1,10 +1,7 @@
-import { Navigate } from 'react-router-dom';
 import LoginOrReg from '../components/LoginOrReg';
 
-export default function LoginPage({ isLogin }: { isLogin: boolean }) {
-  if (isLogin) {
-    return <Navigate to="/dashboard" replace />;
-  }
-
+// The login page doubles as the account/sync page: device users land here
+// to link Google or set a password, signed-out users to log in.
+export default function LoginPage() {
   return <LoginOrReg />;
 }
