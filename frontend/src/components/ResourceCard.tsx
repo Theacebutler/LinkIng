@@ -1,10 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { Resource } from '../types/resource';
 import ResourceImage from './ResourceImage';
-import { config } from '../../config';
-// import { fetchWithAuth } from '../utils/authClient';
-import { getImage, cacheImage } from '../utils/cache';
-import getBase64String from '../utils/getBase64string';
 
 interface ResourceCardProps {
   resource: Resource;
@@ -46,9 +42,6 @@ const formatDate = (dateString: string) => {
 export function ResourceCard({ resource, view, onDelete, onCopy, onUpdate, onTagSelect, tagFilter }: ResourceCardProps) {
   const hostname = getHostname(resource.resourceUrl);
   const fallbackTitle = `Resource from ${hostname}`;
-  const [imageData, setImageData] = useState<string | null>(null)
-  const [imageLoading, setImageLoading] = useState(false);
-  const [imageLoadingError, setImageLoadingError] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editTitle, setEditTitle] = useState(resource.title || fallbackTitle);
   const [editSourceUrl, setEditSourceUrl] = useState(resource.sourceUrl || '');
@@ -56,42 +49,6 @@ export function ResourceCard({ resource, view, onDelete, onCopy, onUpdate, onTag
   const [titleError, setTitleError] = useState(false);
   const [sourceUrlError, setSourceUrlError] = useState(false);
   const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    let timeOutID: ReturnType<typeof setTimeout> | undefined;
-
-    const url = `${config.VITE_API_URL}/resources/screenshots/${resource.id}/image`;
-    const cachedImage = getImage(url)
-    if (cachedImage) {
-      setImageData(cachedImage)
-      setImageLoadingError(false)
-      setImageLoading(false)
-      cancelled = true
-    }
-    async function poll(attempt: number) {
-      if (cancelled) return;
-      setImageLoading(true);
-      const imageBase64 = await getBase64String(url)
-      if (imageBase64) {
-        // catch the image
-        cacheImage(url, imageBase64)
-        setImageData(imageBase64)
-        setImageLoading(false);
-        setImageLoadingError(false);
-      } else if (attempt >= config.MAX_IMAGE_POLLING_ATTEMPTS) {
-        setImageLoadingError(true);
-        setImageLoading(false);
-      } else {
-        timeOutID = setTimeout(() => poll(attempt + 1), 4000 + attempt * 1000);
-      }
-    }
-    poll(1);
-    return () => {
-      cancelled = true;
-      if (timeOutID) clearTimeout(timeOutID);
-    };
-  }, [resource.id]);
 
   const openResource = () => {
     window.open(resource.resourceUrl, '_blank', 'noopener,noreferrer');
@@ -156,13 +113,7 @@ export function ResourceCard({ resource, view, onDelete, onCopy, onUpdate, onTag
         }
         onClick={openResource}
       >
-        {!imageLoadingError ? (
-          <ResourceImage imageData={imageData} imageLoading={imageLoading} />
-        ) : (
-          <div className="absolute inset-0 flex items-center justify-center text-muted text-md font-bold">
-            <span className="opacity-60">No preview</span>
-          </div>
-        )}
+        <ResourceImage imageUrl={resource.imageUrl ?? null} />
         <div className="absolute inset-x-0 bottom-0 h-12 bg-linear-to-t from-black/40 to-transparent pointer-events-none" />
         {saved && (
           <div className="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-success/90 text-bg text-[10px] font-semibold uppercase tracking-wide">

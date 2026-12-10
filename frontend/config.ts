@@ -5,7 +5,6 @@ export const config = {
   ALLOWED_ORIGINS: "*",
   ACCESS_TOKEN_KEY_NAME: "accessToken" as const,
   REFRESH_TOKEN_KEY_NAME: "refreshToken" as const,
-  MAX_IMAGE_POLLING_ATTEMPTS: 5,
 };
 
 if (!import.meta.env.PORT) {
