@@ -4,7 +4,7 @@ import { resourcesTable, screenshotsTable } from "../db/schema";
 import type { Resource, Screenshot } from "../shared/types";
 import addToScreenshotQ from "../utils/screenshot";
 import { config } from "../config";
-import type { AuthenticatedRequest } from "../utils/token_gen";
+import type { AuthenticatedRequest } from "../utils/middleware";
 import { validateApiAccessUser } from "../utils/validateCred";
 import getOGinfo from "../utils/getOGInfo";
 import { networkLogger, screenshotLogger } from "../utils/logger";

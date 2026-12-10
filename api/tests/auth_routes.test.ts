@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { login, register } from "../handlers/auth";
+import { extractCookie, getSetCookies } from "./testAuth";
 
 const TEST_USER = `test-user-${Math.random().toString(36).substring(7)}`
 
@@ -66,13 +67,20 @@ describe("TEST login", async () => {
       })
     })
     const res = await login(mockRequest)
-    const data = await res.json() as { accessToken: string, refreshToken: string, tokenType: string, expiresIn: number };
+    const data = await res.json() as { user: { username: string }, tokenType: string, expiresIn: number };
     expect(res.ok).toBe(true);
     expect(res.status).toBe(200);
-    expect(data.accessToken).toBeDefined();
-    expect(data.refreshToken).toBeDefined();
+    expect(data.user.username).toBe(TEST_USER);
     expect(data.tokenType).toBeDefined();
-    expect(data.expiresIn).toBeDefined();
+    expect(data.expiresIn).toBe(900);
+    // Tokens arrive as HttpOnly cookies, never in the body
+    expect((data as any).accessToken).toBeUndefined();
+    expect((data as any).refreshToken).toBeUndefined();
+    expect(extractCookie(res, "accessToken")).toBeDefined();
+    expect(extractCookie(res, "refreshToken")).toBeDefined();
+    const setCookies = getSetCookies(res).join(" ");
+    expect(setCookies).toContain("HttpOnly");
+    expect(setCookies).toContain("SameSite=Lax");
   });
   test("TEST login with invalid credentials", async () => {
     const mockRequest: Request = new Request(

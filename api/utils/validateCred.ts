@@ -15,7 +15,7 @@ export async function validateCredentials(
     .limit(1)
     .execute()
 
-  if (!userFromDB) {
+  if (!userFromDB || !userFromDB.password) {
     await bcrypt.hash(password, config.SALT_ROUNDS)
     return null
   }

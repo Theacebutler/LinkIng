@@ -1,39 +1,25 @@
-import { useEffect, useMemo, useState } from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { useMemo, useState } from 'react';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Header } from './components/Header';
 import Footer from './components/Footer';
 import { Toast } from './components/Toast';
 import Announcement from './components/Annououncement';
-import Landing from './pages/Landing';
 import LoginPage from './pages/LoginPage';
 import Dashboard from './pages/Dashboard';
 
 import { useToast } from './hooks/useToast';
-import { useAuths } from './hooks/useAuths';
 import { useResources } from './hooks/useResources';
-import { handleGoogleCallback } from "./utils/authHelpers";
+import { AuthProvider } from './context/AuthContext';
+import { useAuth } from './hooks/useAuth';
 
-function App() {
-  const { isLogin, setIsLogin } = useAuths();
-  const { refetch, resources, loading, addResource, updateResource, deleteResource } = useResources();
+function Shell() {
+  const { isLogin, loading: authLoading } = useAuth();
+  const { resources, loading, addResource, updateResource, deleteResource } = useResources(!authLoading && isLogin);
   const { toast, setToast } = useToast();
   const [domainFilter, setDomainFilter] = useState<string | null>(null);
   const [tagFilter, setTagFilter] = useState<string | null>(null)
   const [showKeyAndOwner, setShowKeyAndOwner] = useState(false);
   const [isPopupOpen, setIsPopupOpen] = useState(false);
-
-  useEffect(() => {
-    handleGoogleCallback()
-      .then(async ok => {
-        if (ok) {
-          await refetch()
-          setIsLogin(true)
-        }
-      })
-      .catch(err => {
-        console.error("Error in handleGoogleCallback", err)
-      })
-  })
 
   const handleAddResource = async (data: { title: string; resourceUrl: string; sourceUrl: string; tags: string[] }) => {
     return await addResource(data);
@@ -54,50 +40,74 @@ function App() {
     return resources.filter((r) => new Date(r.createdAt).getTime() >= weekAgo).length;
   }, [resources]);
 
-  return (
-    <BrowserRouter>
+  if (authLoading) {
+    return (
       <div className="min-h-screen flex flex-col">
         <Header isPopupOpen={isPopupOpen} setIsPopupOpen={setIsPopupOpen} />
-        <div className="block md:hidden">
-          <Announcement />
-        </div>
-        <main className="flex-1 md:px-12 lg:px-20">
-          <div className="max-w-full mx-auto px-4 md:px-6 py-5 md:py-6">
-            <Routes>
-              <Route path="/" element={<Landing isLogin={isLogin} />} />
-              <Route path="/login" element={<LoginPage isLogin={isLogin} />} />
-              <Route path="/dashboard" element={
-                <Dashboard
-                  isLogin={isLogin}
-                  resources={resources}
-                  loading={loading}
-                  domainFilter={domainFilter}
-                  tagFilter={tagFilter}
-                  showKeyAndOwner={showKeyAndOwner}
-                  isPopupOpen={isPopupOpen}
-                  addedThisWeek={addedThisWeek}
-                  onAddResource={handleAddResource}
-                  onDeleteResource={deleteResource}
-                  onUpdateResource={updateResource}
-                  onTagFilter={handleTagFilter}
-                  onDomainFilter={handleDomainFilter}
-                  onClearDomainFilter={() => setDomainFilter(null)}
-                  onClearTagFilter={() => setTagFilter(null)}
-                  setShowKeyAndOwner={setShowKeyAndOwner}
-                  setIsPopupOpen={setIsPopupOpen}
-                />
-              } />
-              <Route path="*" element={<Landing isLogin={isLogin} />} />
-            </Routes>
-          </div>
+        <main className="flex-1 flex items-center justify-center">
+          <p className="text-text-soft">Loading your resources…</p>
         </main>
         <Footer />
-        <Toast
-          message={toast?.message || ''}
-          type={toast?.type || 'success'}
-          onClose={() => setToast(null)}
-        />
       </div>
+    );
+  }
+
+  // A recognized device goes straight to the dashboard; the bootstrap
+  // completes before routes render, so there is no landing step.
+  const dashboard = (
+    <Dashboard
+      isLogin={isLogin}
+      resources={resources}
+      loading={loading}
+      domainFilter={domainFilter}
+      tagFilter={tagFilter}
+      showKeyAndOwner={showKeyAndOwner}
+      isPopupOpen={isPopupOpen}
+      addedThisWeek={addedThisWeek}
+      onAddResource={handleAddResource}
+      onDeleteResource={deleteResource}
+      onUpdateResource={updateResource}
+      onTagFilter={handleTagFilter}
+      onDomainFilter={handleDomainFilter}
+      onClearDomainFilter={() => setDomainFilter(null)}
+      onClearTagFilter={() => setTagFilter(null)}
+      setShowKeyAndOwner={setShowKeyAndOwner}
+      setIsPopupOpen={setIsPopupOpen}
+    />
+  );
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      <Header isPopupOpen={isPopupOpen} setIsPopupOpen={setIsPopupOpen} />
+      <div className="block md:hidden">
+        <Announcement />
+      </div>
+      <main className="flex-1 md:px-12 lg:px-20">
+        <div className="max-w-full mx-auto px-4 md:px-6 py-5 md:py-6">
+          <Routes>
+            <Route path="/" element={dashboard} />
+            <Route path="/dashboard" element={dashboard} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </div>
+      </main>
+      <Footer />
+      <Toast
+        message={toast?.message || ''}
+        type={toast?.type || 'success'}
+        onClose={() => setToast(null)}
+      />
+    </div>
+  );
+}
+
+function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <Shell />
+      </AuthProvider>
     </BrowserRouter>
   );
 }

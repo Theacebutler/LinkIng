@@ -2,13 +2,45 @@ import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
 
 
 // users table
+// kind: "password" (username+password), "google" (linked via Google OAuth),
+// or "device" (anonymous per-device user created on first visit).
 export const usersTable = sqliteTable("users_table", {
   id: integer().primaryKey({ autoIncrement: true }),
-  googleOauthId: integer(),
-  key: text().notNull().default(String(crypto.randomUUID())).notNull(),
+  googleOauthId: text().unique(),
+  email: text(),
+  kind: text({ enum: ["password", "google", "device"] }).notNull().default("password"),
+  key: text().notNull().$defaultFn(() => crypto.randomUUID()),
   username: text().notNull().unique(),
-  password: text().notNull(),
-  createdAt: text().default(new Date().toISOString()),
+  password: text(),
+  createdAt: text().$defaultFn(() => new Date().toISOString()),
+})
+
+// refresh tokens table (persisted so sessions survive API restarts)
+// Only a hash of the JWT jti is stored; the token itself is never persisted.
+export const refreshTokensTable = sqliteTable("refresh_tokens_table", {
+  id: integer().primaryKey({ autoIncrement: true }),
+  jtiHash: text().notNull().unique(),
+  userId: integer().notNull().references(() => usersTable.id),
+  familyId: text().notNull(),
+  deviceId: integer().references(() => devicesTable.id),
+  deviceInfo: text().notNull().default("Unknown"),
+  createdAt: text().notNull().$defaultFn(() => new Date().toISOString()),
+  expiresAt: text().notNull(),
+  revokedAt: text(),
+  replacedByJtiHash: text(),
+})
+
+// devices table: one row per recognized browser/device, identified by a
+// long-lived HttpOnly cookie holding an unhashed secret whose hash lives here.
+export const devicesTable = sqliteTable("devices_table", {
+  id: integer().primaryKey({ autoIncrement: true }),
+  userId: integer().notNull().references(() => usersTable.id),
+  secretHash: text().notNull().unique(),
+  label: text().notNull().default("Unknown"),
+  userAgent: text(),
+  createdAt: text().notNull().$defaultFn(() => new Date().toISOString()),
+  lastSeenAt: text().notNull().$defaultFn(() => new Date().toISOString()),
+  revokedAt: text(),
 })
 
 // resources table

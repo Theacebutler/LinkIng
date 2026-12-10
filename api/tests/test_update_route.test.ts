@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { addResource, deleteResource, getResources, updateResource } from "../handlers/protected";
 import { register, login } from "../handlers/auth";
 import type { Resource } from "../shared/types";
+import { extractAccessToken } from "./testAuth";
 
 type Response = { message: string; id?: number, error?: string | unknown }
 let token: string;
@@ -21,10 +22,9 @@ beforeAll(async () => {
     })
   })
   await register(mockRequest)
-  await login(mockRequest)
+  await login(new Request(mockRequest.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: TEST_USER, password: TEST_PASSWORD }) }))
     .then(async (res) => {
-      const data = await res.json() as { accessToken: string };
-      token = data.accessToken
+      token = extractAccessToken(res)
     })
 })
 

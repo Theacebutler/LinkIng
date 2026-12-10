@@ -173,8 +173,15 @@
     {
       "idx": 24,
       "version": "6",
-      "when": 1796867979244,
-      "tag": "0024_numerous_gabe_jones",
+      "when": 1796870302162,
+      "tag": "0024_auth_device_identity",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1796870302163,
+      "tag": "0025_numerous_gabe_jones",
       "breakpoints": true
     }
   ]

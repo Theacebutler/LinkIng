@@ -16,8 +16,11 @@ export const config = {
   PINO_TOKEN: process.env.PINO_TOKEN as string,
   // PINO_ID: process.env.PINO_ID,
   DB_CONN: Bun.env.DB_CONN,
-  TOKEN_EXP: "3h", // expires is 3 hours
-  REFRESH_EXP: "12h", // expires is 12 hours
+  TOKEN_EXP: "15m", // access token lifetime (jose format)
+  REFRESH_EXP: "30d", // refresh token lifetime (jose format)
+  ACCESS_TTL_SECONDS: 15 * 60,
+  REFRESH_TTL_DAYS: 30,
+  DEVICE_TTL_DAYS: 365,
   HASH_ALG: 'HS256',
   JWT_ISSUER: "gatherlink",
   JWT_AUDIENCE: "gatherlink_frontend",

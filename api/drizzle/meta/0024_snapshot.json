@@ -1,9 +1,214 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "4b63ede9-ffe8-49f4-8a31-f7361d9cfd35",
+  "id": "2587f53a-8959-43ac-b8bc-e95a8eb9d6db",
   "prevId": "4ce60e48-6daa-484e-95c8-991d3b206db5",
   "tables": {
+    "devices_table": {
+      "name": "devices_table",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "userId": {
+          "name": "userId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "secretHash": {
+          "name": "secretHash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'Unknown'"
+        },
+        "userAgent": {
+          "name": "userAgent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "createdAt": {
+          "name": "createdAt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "lastSeenAt": {
+          "name": "lastSeenAt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "revokedAt": {
+          "name": "revokedAt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "devices_table_secretHash_unique": {
+          "name": "devices_table_secretHash_unique",
+          "columns": [
+            "secretHash"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "devices_table_userId_users_table_id_fk": {
+          "name": "devices_table_userId_users_table_id_fk",
+          "tableFrom": "devices_table",
+          "tableTo": "users_table",
+          "columnsFrom": [
+            "userId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "refresh_tokens_table": {
+      "name": "refresh_tokens_table",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "jtiHash": {
+          "name": "jtiHash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "userId": {
+          "name": "userId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "familyId": {
+          "name": "familyId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "deviceId": {
+          "name": "deviceId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "deviceInfo": {
+          "name": "deviceInfo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'Unknown'"
+        },
+        "createdAt": {
+          "name": "createdAt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "expiresAt": {
+          "name": "expiresAt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "revokedAt": {
+          "name": "revokedAt",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "replacedByJtiHash": {
+          "name": "replacedByJtiHash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "refresh_tokens_table_jtiHash_unique": {
+          "name": "refresh_tokens_table_jtiHash_unique",
+          "columns": [
+            "jtiHash"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "refresh_tokens_table_userId_users_table_id_fk": {
+          "name": "refresh_tokens_table_userId_users_table_id_fk",
+          "tableFrom": "refresh_tokens_table",
+          "tableTo": "users_table",
+          "columnsFrom": [
+            "userId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "refresh_tokens_table_deviceId_devices_table_id_fk": {
+          "name": "refresh_tokens_table_deviceId_devices_table_id_fk",
+          "tableFrom": "refresh_tokens_table",
+          "tableTo": "devices_table",
+          "columnsFrom": [
+            "deviceId"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "resources_table": {
       "name": "resources_table",
       "columns": {
@@ -117,13 +322,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "contentType": {
-          "name": "contentType",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "hasImage": {
           "name": "hasImage",
           "type": "integer",
@@ -187,18 +385,32 @@
         },
         "googleOauthId": {
           "name": "googleOauthId",
-          "type": "integer",
+          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'password'"
         },
         "key": {
           "name": "key",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false,
-          "default": "'e077a0d3-f7cf-42cb-bed2-9f23374cc539'"
+          "autoincrement": false
         },
         "username": {
           "name": "username",
@@ -211,7 +423,7 @@
           "name": "password",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "createdAt": {
@@ -219,11 +431,17 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false,
-          "autoincrement": false,
-          "default": "'2026-12-10T01:59:39.237Z'"
+          "autoincrement": false
         }
       },
       "indexes": {
+        "users_table_googleOauthId_unique": {
+          "name": "users_table_googleOauthId_unique",
+          "columns": [
+            "googleOauthId"
+          ],
+          "isUnique": true
+        },
         "users_table_username_unique": {
           "name": "users_table_username_unique",
           "columns": [
