@@ -169,6 +169,13 @@
       "when": 1783024901221,
       "tag": "0023_thick_black_cat",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1796867979244,
+      "tag": "0024_numerous_gabe_jones",
+      "breakpoints": true
     }
   ]
 }
