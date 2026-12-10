@@ -18,6 +18,9 @@ mock.module("oslo/oauth2", () => ({
 import { bootstrapDevice, getRedirectUrl, googleOAuthCallback } from "../handlers/auth";
 import { extractCookie } from "./testAuth";
 import { parseCookies } from "../utils/cookies";
+import { db } from "../db";
+import { resourcesTable, usersTable } from "../db/schema";
+import { eq } from "drizzle-orm";
 
 const OAUTH_TEST_USER = `oauth-test-${Math.random().toString(36).substring(7)}`;
 const originalFetch = globalThis.fetch;
@@ -273,5 +276,144 @@ describe("Google linking to a device account", () => {
     expect(data.user.id).toBe(deviceData.user.id);
     expect(data.user.kind).toBe("google");
     expect(data.user.linkedGoogle).toBe(true);
+  });
+});
+
+describe("Google attach renames a generated device username", () => {
+  const suffix = Math.random().toString(36).substring(7);
+  const GOOGLE_NAME = `Rename Tester ${suffix}`;
+  const GOOGLE_ID = `1${Math.floor(Math.random() * 1e20).toString().padStart(20, "0")}`;
+  let restoreFetch: typeof globalThis.fetch;
+
+  beforeAll(() => {
+    restoreFetch = globalThis.fetch;
+    globalThis.fetch = mock(async (url: string | URL | Request) => {
+      if (url.toString().includes("googleapis.com")) {
+        return new Response(JSON.stringify({
+          id: GOOGLE_ID,
+          name: GOOGLE_NAME,
+          email: `rename-${suffix}@example.com`,
+        }));
+      }
+      return new Response("{}");
+    }) as unknown as typeof globalThis.fetch;
+  });
+
+  afterAll(() => {
+    globalThis.fetch = restoreFetch;
+  });
+
+  test("device_xxxx becomes the Google name and its resources follow", async () => {
+    const boot = await bootstrapDevice(new Request("http://localhost:3000/api/auth/device", {
+      method: "POST",
+      headers: { "User-Agent": "rename-device" },
+    }));
+    const deviceData = await boot.clone().json() as { user: { id: number; username: string } };
+    expect(deviceData.user.username).toMatch(/^device_[0-9a-f]{8}$/);
+
+    const title = `pre-link resource ${suffix}`;
+    await db.insert(resourcesTable).values({
+      owner: deviceData.user.username,
+      title,
+      resourceUrl: "https://example.com/pre-link",
+    });
+
+    const deviceCookie = extractCookie(boot, "linking_device");
+    const redirectRes = await getRedirectUrl(new Request("http://localhost:3000/api/auth/google/login", {
+      headers: { Cookie: `linking_device=${deviceCookie}` },
+    }));
+    const linkCookie = extractCookie(redirectRes, "oauth_link");
+    expect(linkCookie).toBeDefined();
+
+    const res = await googleOAuthCallback(new Request(
+      "http://localhost:5173/?code=rename-code&state=test-state-abc123",
+      { headers: { Cookie: `oauth_state=test-state-abc123; oauth_link=${linkCookie}` } },
+    ));
+    expect(res.status).toBe(200);
+    const data = await res.json() as { user: { id: number; username: string; kind: string } };
+    expect(data.user.id).toBe(deviceData.user.id);
+    expect(data.user.username).toBe(GOOGLE_NAME);
+    expect(data.user.kind).toBe("google");
+
+    const [resource] = await db.select().from(resourcesTable).where(eq(resourcesTable.title, title));
+    expect(resource.owner).toBe(GOOGLE_NAME);
+  });
+});
+
+describe("Google callback finds a legacy lossy-ID account and merges into it", () => {
+  const suffix = Math.random().toString(36).substring(7);
+  const LEGACY_NAME = `Legacy Tester ${suffix}`;
+  const GOOGLE_ID = `1${Math.floor(Math.random() * 1e20).toString().padStart(20, "0")}`;
+  // What the pre-text column + migration CAST left behind: 15 significant digits, exponential form.
+  const LOSSY_ID = Number(GOOGLE_ID).toPrecision(15);
+  let restoreFetch: typeof globalThis.fetch;
+
+  beforeAll(() => {
+    restoreFetch = globalThis.fetch;
+    globalThis.fetch = mock(async (url: string | URL | Request) => {
+      if (url.toString().includes("googleapis.com")) {
+        return new Response(JSON.stringify({ id: GOOGLE_ID, name: LEGACY_NAME }));
+      }
+      return new Response("{}");
+    }) as unknown as typeof globalThis.fetch;
+  });
+
+  afterAll(() => {
+    globalThis.fetch = restoreFetch;
+  });
+
+  test("lossy stored ID numeric-matches, heals, and device resources merge into the real account", async () => {
+    expect(LOSSY_ID).not.toBe(GOOGLE_ID);
+    const [legacy] = await db.insert(usersTable).values({
+      username: LEGACY_NAME,
+      kind: "google",
+      password: null,
+      googleOauthId: LOSSY_ID,
+      email: null,
+    }).returning();
+    const legacyTitle = `legacy resource ${suffix}`;
+    await db.insert(resourcesTable).values({
+      owner: LEGACY_NAME,
+      title: legacyTitle,
+      resourceUrl: "https://example.com/legacy",
+    });
+
+    const boot = await bootstrapDevice(new Request("http://localhost:3000/api/auth/device", {
+      method: "POST",
+      headers: { "User-Agent": "legacy-merge-device" },
+    }));
+    const deviceData = await boot.clone().json() as { user: { id: number; username: string } };
+    const deviceTitle = `device resource ${suffix}`;
+    await db.insert(resourcesTable).values({
+      owner: deviceData.user.username,
+      title: deviceTitle,
+      resourceUrl: "https://example.com/device",
+    });
+
+    const deviceCookie = extractCookie(boot, "linking_device");
+    const redirectRes = await getRedirectUrl(new Request("http://localhost:3000/api/auth/google/login", {
+      headers: { Cookie: `linking_device=${deviceCookie}` },
+    }));
+    const linkCookie = extractCookie(redirectRes, "oauth_link");
+
+    const res = await googleOAuthCallback(new Request(
+      "http://localhost:5173/?code=legacy-code&state=test-state-abc123",
+      { headers: { Cookie: `oauth_state=test-state-abc123; oauth_link=${linkCookie}` } },
+    ));
+    expect(res.status).toBe(200);
+    const data = await res.json() as { user: { id: number; username: string } };
+    expect(data.user.id).toBe(legacy!.id);
+    expect(data.user.username).toBe(LEGACY_NAME);
+
+    const [legacyResource] = await db.select().from(resourcesTable).where(eq(resourcesTable.title, legacyTitle));
+    expect(legacyResource.owner).toBe(LEGACY_NAME);
+    const [deviceResource] = await db.select().from(resourcesTable).where(eq(resourcesTable.title, deviceTitle));
+    expect(deviceResource.owner).toBe(LEGACY_NAME);
+
+    const [healed] = await db.select().from(usersTable).where(eq(usersTable.id, legacy!.id));
+    expect(healed.googleOauthId).toBe(GOOGLE_ID);
+
+    const orphan = await db.select().from(usersTable).where(eq(usersTable.username, deviceData.user.username));
+    expect(orphan.length).toBe(0);
   });
 });
