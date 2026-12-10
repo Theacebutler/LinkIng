@@ -1,10 +1,9 @@
 import { useMemo, useState } from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Header } from './components/Header';
 import Footer from './components/Footer';
 import { Toast } from './components/Toast';
 import Announcement from './components/Annououncement';
-import Landing from './pages/Landing';
 import LoginPage from './pages/LoginPage';
 import Dashboard from './pages/Dashboard';
 
@@ -53,6 +52,30 @@ function Shell() {
     );
   }
 
+  // A recognized device goes straight to the dashboard; the bootstrap
+  // completes before routes render, so there is no landing step.
+  const dashboard = (
+    <Dashboard
+      isLogin={isLogin}
+      resources={resources}
+      loading={loading}
+      domainFilter={domainFilter}
+      tagFilter={tagFilter}
+      showKeyAndOwner={showKeyAndOwner}
+      isPopupOpen={isPopupOpen}
+      addedThisWeek={addedThisWeek}
+      onAddResource={handleAddResource}
+      onDeleteResource={deleteResource}
+      onUpdateResource={updateResource}
+      onTagFilter={handleTagFilter}
+      onDomainFilter={handleDomainFilter}
+      onClearDomainFilter={() => setDomainFilter(null)}
+      onClearTagFilter={() => setTagFilter(null)}
+      setShowKeyAndOwner={setShowKeyAndOwner}
+      setIsPopupOpen={setIsPopupOpen}
+    />
+  );
+
   return (
     <div className="min-h-screen flex flex-col">
       <Header isPopupOpen={isPopupOpen} setIsPopupOpen={setIsPopupOpen} />
@@ -62,30 +85,10 @@ function Shell() {
       <main className="flex-1 md:px-12 lg:px-20">
         <div className="max-w-full mx-auto px-4 md:px-6 py-5 md:py-6">
           <Routes>
-            <Route path="/" element={<Landing isLogin={isLogin} />} />
+            <Route path="/" element={dashboard} />
+            <Route path="/dashboard" element={dashboard} />
             <Route path="/login" element={<LoginPage />} />
-            <Route path="/dashboard" element={
-              <Dashboard
-                isLogin={isLogin}
-                resources={resources}
-                loading={loading}
-                domainFilter={domainFilter}
-                tagFilter={tagFilter}
-                showKeyAndOwner={showKeyAndOwner}
-                isPopupOpen={isPopupOpen}
-                addedThisWeek={addedThisWeek}
-                onAddResource={handleAddResource}
-                onDeleteResource={deleteResource}
-                onUpdateResource={updateResource}
-                onTagFilter={handleTagFilter}
-                onDomainFilter={handleDomainFilter}
-                onClearDomainFilter={() => setDomainFilter(null)}
-                onClearTagFilter={() => setTagFilter(null)}
-                setShowKeyAndOwner={setShowKeyAndOwner}
-                setIsPopupOpen={setIsPopupOpen}
-              />
-            } />
-            <Route path="*" element={<Landing isLogin={isLogin} />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </div>
       </main>
