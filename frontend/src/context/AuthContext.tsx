@@ -46,7 +46,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })();
   }, [navigate]);
 
-  // A dead session mid-app (refresh rejected) sends the user to the sync page.
+  // A dead session mid-app (refresh rejected) sends the user to the login page.
   useEffect(() => {
     setOnSessionExpired(() => {
       setUser(null);

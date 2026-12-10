@@ -17,7 +17,7 @@ const steps = [
   {
     icon: <i className="fa-regular fa-user text-primary text-xl" />,
     title: "Just start",
-    desc: "This device is remembered automatically. Link Google or a password later to sync anywhere.",
+    desc: "No account needed on this device. Log in anytime to use Linking on any device.",
   },
   {
     icon: <i className="fa-regular fa-bookmark text-primary text-xl" />,

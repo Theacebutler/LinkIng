@@ -60,7 +60,7 @@ export function Header({ isPopupOpen: isOpen, setIsPopupOpen: setIsOpen }: { isP
               to="/login"
               className="text-xs font-medium text-text-soft hover:text-text border border-border rounded-lg px-2.5 py-1.5 transition-colors"
             >
-              {user.kind === "device" ? "Link account to sync" : user.username}
+              {user.kind === "device" ? "Log in" : user.username}
             </Link>
           )}
           {user && (

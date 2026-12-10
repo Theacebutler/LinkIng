@@ -80,9 +80,9 @@ export default function LoginOrReg() {
     }
   }
 
-  const handleDetach = async () => {
+  const handleLogout = async () => {
     await logout();
-    // Next visit creates a fresh device identity; stay on this page to log in.
+    // Reload into a fresh guest session on this device.
     window.location.reload();
   };
 
@@ -100,9 +100,9 @@ export default function LoginOrReg() {
           <h1 className="mt-4 text-2xl font-semibold text-text">Welcome to Linking</h1>
           <p className="mt-1 text-sm text-text-soft">
             {isLinked
-              ? `Synced as ${user.username} — your resources follow you across devices.`
+              ? `Logged in as ${user.username}.`
               : isDeviceOnly
-                ? 'You\'re already saving on this device. Link an account to sync across devices — clearing this browser\'s data would otherwise lose access.'
+                ? 'You\'re using Linking on this device. Log in to use your links anywhere.'
                 : 'Sign in or create an account to start saving your links.'}
           </p>
         </div>
@@ -113,11 +113,11 @@ export default function LoginOrReg() {
               <button type="button" className="btn btn-primary w-full" onClick={() => navigate('/dashboard')}>
                 Go to your resources
               </button>
-              <button type="button" className="btn btn-ghost w-full" onClick={handleDetach}>
-                Detach this device
+              <button type="button" className="btn btn-ghost w-full" onClick={handleLogout}>
+                Log out
               </button>
               <p className="text-xs text-text-soft text-center">
-                Detaching clears this browser&apos;s session. Log in again to reconnect.
+                Logging out clears this browser&apos;s session.
               </p>
             </div>
           ) : (
@@ -150,7 +150,7 @@ export default function LoginOrReg() {
                     id="password"
                     value={password}
                     onChange={(e) => handleChange('password', e.target.value)}
-                    placeholder={isDeviceOnly ? 'Choose a password for syncing' : 'At least 8 characters'}
+                    placeholder="At least 8 characters"
                     className={`input ${errors.password || errors.global ? 'input-error' : ''}`}
                     autoComplete={isDeviceOnly ? 'new-password' : 'current-password'}
                   />
@@ -170,7 +170,7 @@ export default function LoginOrReg() {
                   disabled={isSubmitting}
                   className="btn btn-primary w-full"
                 >
-                  {isSubmitting ? 'Working…' : isDeviceOnly ? 'Link username & password' : 'Continue'}
+                  {isSubmitting ? 'Working…' : 'Log in'}
                 </button>
               </form>
 
@@ -189,12 +189,12 @@ export default function LoginOrReg() {
                 onClick={handleGoogle}
               >
                 <GoogleLogo />
-                {isDeviceOnly ? 'Link Google to sync' : 'Continue with Google'}
+                Continue with Google
               </button>
 
               {isDeviceOnly && (
                 <button type="button" className="btn btn-ghost w-full mt-3" onClick={() => navigate('/dashboard')}>
-                  Keep using this device only
+                  Continue as guest
                 </button>
               )}
             </>
