@@ -3,7 +3,6 @@ export const config = {
   VITE_API_URL: "/api",
   // VITE_API_URL: import.meta.env.VITE_API_URL as string || "api",
   ALLOWED_ORIGINS: "*",
-  MAX_IMAGE_POLLING_ATTEMPTS: 5,
 };
 
 if (!import.meta.env.PORT) {

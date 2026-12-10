@@ -1,8 +1,10 @@
 import * as cheerio from 'cheerio';
 import screenshotLogger from './logger';
+import { toWebpThumbnail, type Thumbnail } from './resizeThumbnail';
 
 interface OGimage {
   imageData?: string | void
+  contentType?: string
   title?: string
   description?: string
   width?: number,
@@ -19,20 +21,21 @@ export default async function getOGinfo(resourceUrl: string): Promise<OGimage> {
   // TODO: description is not being used yet
   const description = doc('meta[property="og:description"]').attr('content') || doc('meta[name="twitter:description"]').attr('content')
   if (imageUrl) {
-    const imageData = await fetch(imageUrl as string)
-      .then(async (res) => {
-        if (!res.ok) throw new Error("Image fetch failed")
-        const buff = await res.arrayBuffer()
-        return Buffer.from(buff).toString('base64')
-      })
-      .catch(screenshotLogger.error)
-      .finally(
-        () => screenshotLogger.info({ action: 'fetched image with og:image', resourceId: resourceUrl })
-      )
+    let thumb: Thumbnail | undefined
+    try {
+      const res = await fetch(imageUrl as string)
+      if (!res.ok) throw new Error("Image fetch failed")
+      const buff = Buffer.from(await res.arrayBuffer())
+      thumb = await toWebpThumbnail(buff)
+      screenshotLogger.info({ action: 'fetched image with og:image', resourceId: resourceUrl })
+    } catch (e) {
+      screenshotLogger.error(e)
+    }
     return {
-      imageData,
-      height: Number(height) || 1820,
-      width: Number(width) || 720,
+      imageData: thumb?.image,
+      contentType: thumb?.contentType,
+      height: thumb?.height || Number(height) || 240,
+      width: thumb?.width || Number(width) || 600,
       title,
       description
     }
