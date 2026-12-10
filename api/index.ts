@@ -4,7 +4,7 @@ import { getNumUsers } from "./handlers/admin_stats"
 
 import { getUserKey, addResource, deleteResource, getResources, updateResource } from "./handlers/protected";
 import { config } from "./config";
-import { googleOAuthCallback, getRedirectUrl as googleOAuthLogin, login, logout, refresh, register } from "./handlers/auth";
+import { bootstrapDevice, getMe, googleOAuthCallback, getRedirectUrl as googleOAuthLogin, linkPassword, login, logout, refresh, register } from "./handlers/auth";
 import { networkLogger } from "./utils/logger";
 
 const PORT = config.PORT
@@ -41,11 +41,25 @@ const server = Bun.serve({
         return await getUserKey(req)
       },
     },
+    "/api/users/me": {
+      GET: async (req): Promise<Response> => {
+        return await getMe(req)
+      },
+    },
+    "/api/users/link-password": {
+      POST: async (req): Promise<Response> => {
+        return await linkPassword(req)
+      },
+    },
+    "/api/auth/device": {
+      POST: async (req): Promise<Response> => {
+        return await bootstrapDevice(req)
+      },
+    },
 
     "/api/auth/google/login": {
-      GET: async (_req) => {
-        // console.log("CALLED: /api/auth/google/login");
-        return await googleOAuthLogin()
+      GET: async (req) => {
+        return await googleOAuthLogin(req)
       }
     },
     "/api/auth/google/callback": {

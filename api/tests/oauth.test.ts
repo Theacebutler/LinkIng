@@ -16,7 +16,7 @@ mock.module("oslo/oauth2", () => ({
 }));
 
 import { getRedirectUrl, googleOAuthCallback } from "../handlers/auth";
-import { parseCookies } from "../utils/paresCockies";
+import { parseCookies } from "../utils/cookies";
 
 const OAUTH_TEST_USER = `oauth-test-${Math.random().toString(36).substring(7)}`;
 const originalFetch = globalThis.fetch;
@@ -122,7 +122,7 @@ describe("googleOAuthCallback success path", () => {
       if (url.toString().includes("googleapis.com")) {
         return new Response(
           JSON.stringify({
-            id: 999999,
+            id: `g-${OAUTH_TEST_USER}`,
             name: OAUTH_TEST_USER,
             given_name: "Test",
             family_name: "User",
@@ -139,7 +139,7 @@ describe("googleOAuthCallback success path", () => {
     globalThis.fetch = originalFetch;
   });
 
-  test("returns 200 with accessToken, refreshToken, tokenType, and expiresIn", async () => {
+  test("returns 200 with user, tokenType, expiresIn and HttpOnly token cookies", async () => {
     const req = new Request(
       "http://localhost:5173/?code=valid-code&state=test-state-abc123",
       { headers: { Cookie: "oauth_state=test-state-abc123" } },
@@ -147,17 +147,18 @@ describe("googleOAuthCallback success path", () => {
     const res = await googleOAuthCallback(req);
     expect(res.status).toBe(200);
     const data = await res.json() as {
-      accessToken: string;
-      refreshToken: string;
+      user: { username: string };
       tokenType: string;
       expiresIn: number;
     };
-    expect(data.accessToken).toBeDefined();
-    expect(typeof data.accessToken).toBe("string");
-    expect(data.refreshToken).toBeDefined();
-    expect(typeof data.refreshToken).toBe("string");
+    expect(data.user.username).toBe(OAUTH_TEST_USER);
+    expect((data as any).accessToken).toBeUndefined();
     expect(data.tokenType).toBe("Bearer");
     expect(data.expiresIn).toBe(900);
+    const setCookieHeader = res.headers.get("Set-Cookie") ?? "";
+    expect(setCookieHeader).toContain("accessToken=");
+    expect(setCookieHeader).toContain("refreshToken=");
+    expect(setCookieHeader).toContain("HttpOnly");
   });
 
   test("clears oauth_state cookie on success via Max-Age=0", async () => {
@@ -179,7 +180,7 @@ describe("end-to-end OAuth state flow", () => {
     const mockFetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
       if (url.toString().includes("googleapis.com")) {
         return new Response(
-          JSON.stringify({ id: 777, name: E2E_USER }),
+          JSON.stringify({ id: `g-${E2E_USER}`, name: E2E_USER }),
         );
       }
       return new Response("{}");
@@ -206,8 +207,8 @@ describe("end-to-end OAuth state flow", () => {
     );
     const callbackRes = await googleOAuthCallback(callbackReq);
     expect(callbackRes.status).toBe(200);
-    const data = await callbackRes.json() as { accessToken: string };
-    expect(data.accessToken).toBeDefined();
+    const data = await callbackRes.json() as { user: { username: string } };
+    expect(data.user.username).toBe(E2E_USER);
   });
 
   test("callback rejects when state cookie is tampered with", async () => {

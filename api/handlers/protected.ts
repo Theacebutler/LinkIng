@@ -1,5 +1,5 @@
 import getUserKeyFromDB from "../utils/getUserKey";
-import { withAuth, type AuthenticatedRequest } from "../utils/token_gen";
+import { withAuth, type AuthenticatedRequest } from "../utils/middleware";
 import { apiResourcesGet, apiResourcesPost, apiResourcesIdDelete, apiResourcesIdUpdate } from "./api_resources";
 
 export const getUserKey = withAuth(

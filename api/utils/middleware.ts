@@ -1,5 +1,5 @@
 import { verifyAccessToken, type TokenPayload } from "./jwt"
-
+import { ACCESS_COOKIE, parseCookies } from "./cookies"
 
 
 
@@ -7,28 +7,21 @@ export interface AuthenticatedRequest extends Request {
   user: TokenPayload
 }
 
+/** Extract the presented access token: Bearer header first, then cookie. */
+export function getAccessToken(request: Request): string | undefined {
+  const authHeader = request.headers.get("Authorization")
+  if (authHeader?.startsWith("Bearer ")) {
+    const token = authHeader.substring(7).trim()
+    if (token && token !== "undefined") return token
+  }
+  return parseCookies(ACCESS_COOKIE, request)
+}
 
 export async function authMiddleware(request: AuthenticatedRequest): Promise<AuthenticatedRequest | Response> {
-  // take in a request with the token 
-  const authHeader = request.headers.get("Authorization")
-  if (!authHeader) {
-    return Response.json(
-      { error: "Authorization header missing" },
-      { status: 401, headers: { "Content-Type": "application/json" } }
-    )
-  }
-  if (!authHeader.startsWith("Bearer ")) {
-    return Response.json(
-      { error: "Authorization header must start with Bearer" },
-      { status: 401, headers: { "Content-Type": "application/json" } }
-    )
-  }
-
-  // extract the token from the header
-  const token = authHeader.substring(7)
+  const token = getAccessToken(request)
   if (!token) {
     return Response.json(
-      { error: "token missing" },
+      { error: "Authorization header missing" },
       { status: 401, headers: { "Content-Type": "application/json" } }
     )
   }

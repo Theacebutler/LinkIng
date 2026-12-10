@@ -2,7 +2,7 @@ import { db } from "../db";
 import { eq } from "drizzle-orm";
 import { config } from "../config";
 import { usersTable } from "../db/schema";
-import type { AuthenticatedRequest } from "./token_gen";
+import type { AuthenticatedRequest } from "./middleware";
 
 
 export default async function getUserKeyFromDB(req: AuthenticatedRequest): Promise<Response> {
