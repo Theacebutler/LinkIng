@@ -417,3 +417,85 @@ describe("Google callback finds a legacy lossy-ID account and merges into it", (
     expect(orphan.length).toBe(0);
   });
 });
+
+describe("Google callback heals corrupted exact-id device row + lossy legacy row", () => {
+  const suffix = Math.random().toString(36).substring(7);
+  const LEGACY_NAME = `Corrupted Legacy ${suffix}`;
+  const GOOGLE_ID = `1${Math.floor(Math.random() * 1e20).toString().padStart(20, "0")}`;
+  const LOSSY_ID = Number(GOOGLE_ID).toPrecision(15);
+  let restoreFetch: typeof globalThis.fetch;
+
+  beforeAll(() => {
+    restoreFetch = globalThis.fetch;
+    globalThis.fetch = mock(async (url: string | URL | Request) => {
+      if (url.toString().includes("googleapis.com")) {
+        return new Response(JSON.stringify({ id: GOOGLE_ID, name: LEGACY_NAME, email: `corrupted-${suffix}@example.com` }));
+      }
+      return new Response("{}");
+    }) as unknown as typeof globalThis.fetch;
+  });
+
+  afterAll(() => {
+    globalThis.fetch = restoreFetch;
+  });
+
+  test("login collapses the duplicate and keeps the real account's resources", async () => {
+    expect(LOSSY_ID).not.toBe(GOOGLE_ID);
+
+    // Real legacy account: lossy stored Google ID, real username/resources.
+    const [legacy] = await db.insert(usersTable).values({
+      username: LEGACY_NAME,
+      kind: "google",
+      password: null,
+      googleOauthId: LOSSY_ID,
+      email: `corrupted-${suffix}@example.com`,
+    }).returning();
+    const legacyTitle = `legacy-corrupted-${suffix}`;
+    await db.insert(resourcesTable).values({
+      owner: LEGACY_NAME,
+      title: legacyTitle,
+      resourceUrl: "https://example.com/legacy-corrupted",
+    });
+
+    // Corrupted throwaway row created by the old buggy attach: exact Google ID,
+    // generated device_xxxx username, and some of its own resources.
+    const corruptedName = `device_${Math.random().toString(16).slice(2, 10)}`;
+    const [corrupted] = await db.insert(usersTable).values({
+      username: corruptedName,
+      kind: "google",
+      password: null,
+      googleOauthId: GOOGLE_ID,
+      email: `corrupted-${suffix}@example.com`,
+    }).returning();
+    const corruptedTitle = `device-corrupted-${suffix}`;
+    await db.insert(resourcesTable).values({
+      owner: corruptedName,
+      title: corruptedTitle,
+      resourceUrl: "https://example.com/device-corrupted",
+    });
+
+    // A fresh device session logs in with Google (no link cookie).
+    const res = await googleOAuthCallback(new Request(
+      "http://localhost:5173/?code=corrupt-code&state=test-state-abc123",
+      { headers: { Cookie: "oauth_state=test-state-abc123" } },
+    ));
+    expect(res.status).toBe(200);
+    const data = await res.json() as { user: { id: number; username: string; kind: string } };
+
+    // Canonical account is the real legacy one (not the device row).
+    expect(data.user.id).toBe(legacy!.id);
+    expect(data.user.username).toBe(LEGACY_NAME);
+    expect(data.user.kind).toBe("google");
+
+    const [legacyResource] = await db.select().from(resourcesTable).where(eq(resourcesTable.title, legacyTitle));
+    expect(legacyResource.owner).toBe(LEGACY_NAME);
+    const [deviceResource] = await db.select().from(resourcesTable).where(eq(resourcesTable.title, corruptedTitle));
+    expect(deviceResource.owner).toBe(LEGACY_NAME);
+
+    const [healed] = await db.select().from(usersTable).where(eq(usersTable.id, legacy!.id));
+    expect(healed.googleOauthId).toBe(GOOGLE_ID);
+
+    const orphan = await db.select().from(usersTable).where(eq(usersTable.id, corrupted!.id));
+    expect(orphan.length).toBe(0);
+  });
+});
