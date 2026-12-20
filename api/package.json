@@ -8,7 +8,8 @@
     "start": "bun run index.ts",
     "gen": "bunx drizzle-kit generate",
     "mig": "bun run db/migrate.ts",
-    "backfill-thumbnails": "bun run scripts/backfillThumbnails.ts"
+    "backfill-thumbnails": "bun run scripts/backfillThumbnails.ts",
+    "reconcile-google-users": "bun run scripts/reconcileGoogleUsers.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.3.14",

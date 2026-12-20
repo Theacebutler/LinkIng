@@ -15,7 +15,7 @@ mock.module("oslo/oauth2", () => ({
   },
 }));
 
-import { bootstrapDevice, getRedirectUrl, googleOAuthCallback } from "../handlers/auth";
+import { bootstrapDevice, getRedirectUrl, googleOAuthCallback, reconcileGoogleUsers } from "../handlers/auth";
 import { extractCookie } from "./testAuth";
 import { parseCookies } from "../utils/cookies";
 import { db } from "../db";
@@ -497,5 +497,68 @@ describe("Google callback heals corrupted exact-id device row + lossy legacy row
 
     const orphan = await db.select().from(usersTable).where(eq(usersTable.id, corrupted!.id));
     expect(orphan.length).toBe(0);
+  });
+});
+
+describe("reconcileGoogleUsers repairs corrupted duplicate rows", () => {
+  test("merges lossy+exact duplicate cluster and heals the exact ID (dry-run reports only)", async () => {
+    const suffix = Math.random().toString(36).substring(7);
+    const realName = `Recon Legacy ${suffix}`;
+    const googleId = `1${Math.floor(Math.random() * 1e20).toString().padStart(20, "0")}`;
+    const lossyId = Number(googleId).toPrecision(15);
+    expect(lossyId).not.toBe(googleId);
+
+    const [legacy] = await db.insert(usersTable).values({
+      username: realName,
+      kind: "google",
+      password: null,
+      googleOauthId: lossyId,
+      email: `recon-${suffix}@example.com`,
+    }).returning();
+    const legacyTitle = `recon-legacy-${suffix}`;
+    await db.insert(resourcesTable).values({ owner: realName, title: legacyTitle, resourceUrl: "https://example.com/r1" });
+
+    const deviceName = `device_${Math.random().toString(16).slice(2, 10)}`;
+    const [device] = await db.insert(usersTable).values({
+      username: deviceName,
+      kind: "google",
+      password: null,
+      googleOauthId: googleId,
+      email: `recon-${suffix}@example.com`,
+    }).returning();
+    const deviceTitle = `recon-device-${suffix}`;
+    await db.insert(resourcesTable).values({ owner: deviceName, title: deviceTitle, resourceUrl: "https://example.com/r2" });
+
+    const dry = await reconcileGoogleUsers({ dryRun: true });
+    const report = dry.find((r) => r.canonicalId === legacy!.id);
+    expect(report).toBeDefined();
+    expect(report!.mergedIds).toContain(device!.id);
+
+    // dry-run made no changes
+    const [legacyStill] = await db.select().from(usersTable).where(eq(usersTable.id, legacy!.id));
+    expect(legacyStill.googleOauthId).toBe(lossyId);
+    const [deviceStill] = await db.select().from(usersTable).where(eq(usersTable.id, device!.id));
+    expect(deviceStill.username).toBe(deviceName);
+
+    const applied = await reconcileGoogleUsers();
+    const appliedReport = applied.find((r) => r.canonicalId === legacy!.id);
+    expect(appliedReport).toBeDefined();
+    expect(appliedReport!.googleOauthId).toBe(googleId);
+
+    const [legacyAfter] = await db.select().from(usersTable).where(eq(usersTable.id, legacy!.id));
+    expect(legacyAfter.googleOauthId).toBe(googleId);
+    expect(legacyAfter.username).toBe(realName);
+
+    const [legacyResource] = await db.select().from(resourcesTable).where(eq(resourcesTable.title, legacyTitle));
+    const [deviceResource] = await db.select().from(resourcesTable).where(eq(resourcesTable.title, deviceTitle));
+    expect(legacyResource.owner).toBe(realName);
+    expect(deviceResource.owner).toBe(realName);
+
+    const gone = await db.select().from(usersTable).where(eq(usersTable.id, device!.id));
+    expect(gone.length).toBe(0);
+
+    // idempotent
+    const second = await reconcileGoogleUsers();
+    expect(second.find((r) => r.canonicalId === legacy!.id)).toBeUndefined();
   });
 });

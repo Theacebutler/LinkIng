@@ -540,6 +540,127 @@ async function resolveGoogleUser(googleId: string, email?: string | null, linkUs
   return canonical;
 }
 
+function googleIdClusterKey(row: UserRow): string | null {
+  const id = row.googleOauthId;
+  if (!id) return null;
+  const n = Number(id);
+  if (Number.isFinite(n) && n !== 0) return `num:${n.toPrecision(15)}`;
+  return null;
+}
+
+/**
+ * One-off repair for users already corrupted by the pre-fix callback: scan for
+ * Google-linked rows that belong to the same identity (a lossy/non-canonical ID
+ * that numeric-matches another row's exact ID, or the same verified email where
+ * an ID is missing/lossy) and merge them into a single canonical account.
+ * Safe to run repeatedly; real logins also self-heal after the callback fix.
+ */
+export async function reconcileGoogleUsers(options?: { dryRun?: boolean }): Promise<
+  Array<{ canonicalId: number; canonicalUsername: string; mergedIds: number[]; googleOauthId: string | null }>
+> {
+  const dryRun = options?.dryRun ?? false;
+  const linked = await db.select().from(usersTable).where(isNotNull(usersTable.googleOauthId));
+  const clusters = new Map<string, UserRow[]>();
+
+  for (const row of linked) {
+    const key = googleIdClusterKey(row);
+    if (!key) continue;
+    const group = clusters.get(key) ?? [];
+    group.push(row);
+    clusters.set(key, group);
+  }
+
+  // Also cluster by verified email when an ID is missing/lossy, but never group
+  // rows that carry different canonical (exact digit) Google IDs.
+  const byId = new Map(linked.map((r) => [r.id, r]));
+  for (const row of linked) {
+    const stored = row.googleOauthId;
+    if (!row.email || (stored && /^\d+$/.test(stored))) continue;
+    const key = `email:${row.email.toLowerCase()}`;
+    const group = clusters.get(key) ?? [];
+    group.push(row);
+    clusters.set(key, group);
+  }
+
+  // Merge overlapping clusters (e.g. email bridges to an ID cluster).
+  const parent = new Map<number, number>();
+  const find = (x: number): number => {
+    const p = parent.get(x) ?? x;
+    if (p !== x) parent.set(x, find(p));
+    return parent.get(x) ?? x;
+  };
+  const union = (a: number, b: number) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent.set(rb, ra);
+  };
+  for (const row of linked) parent.set(row.id, row.id);
+  for (const group of clusters.values()) {
+    for (let i = 1; i < group.length; i++) union(group[0]!.id, group[i]!.id);
+  }
+
+  const mergedGroups = new Map<number, number[]>();
+  for (const row of linked) {
+    const root = find(row.id);
+    const group = mergedGroups.get(root) ?? [];
+    group.push(row.id);
+    mergedGroups.set(root, group);
+  }
+
+  const results: Array<{ canonicalId: number; canonicalUsername: string; mergedIds: number[]; googleOauthId: string | null }> = [];
+  for (const ids of mergedGroups.values()) {
+    const rows = ids.map((id) => byId.get(id)).filter((r): r is UserRow => !!r);
+    if (rows.length < 2) continue;
+
+    // Do not merge accounts that both have different canonical exact IDs.
+    const exactIds = [...new Set(rows.map((r) => r.googleOauthId).filter((id): id is string => !!id && /^\d+$/.test(id)))];
+    if (exactIds.length > 1) {
+      console.warn("[reconcileGoogleUsers] skipping cluster with conflicting exact Google IDs", exactIds);
+      continue;
+    }
+
+    const exactId = exactIds[0] ?? null;
+    let canonical = pickCanonicalGoogleUser(rows);
+    const mergedIds: number[] = [];
+
+    if (dryRun) {
+      for (const other of rows) {
+        if (other.id !== canonical.id) mergedIds.push(other.id);
+      }
+      results.push({ canonicalId: canonical.id, canonicalUsername: canonical.username, mergedIds, googleOauthId: exactId ?? canonical.googleOauthId });
+      continue;
+    }
+
+    for (const other of rows) {
+      if (other.id === canonical.id) continue;
+      canonical = await mergeUsers(canonical, other);
+      mergedIds.push(other.id);
+    }
+
+    // Heal to the canonical exact ID (or keep the best available) after orphans
+    // have released the unique value.
+    const healId = exactId ?? rows.map((r) => r.googleOauthId).find((id): id is string => !!id && /^\d+$/.test(id)) ?? canonical.googleOauthId;
+    if (healId && canonical.googleOauthId !== healId) {
+      await db.update(usersTable).set({ googleOauthId: healId }).where(eq(usersTable.id, canonical.id));
+      canonical = (await getUserById(canonical.id)) ?? canonical;
+    }
+
+    // Backfill verified email from any merged row if canonical lacks one.
+    if (!canonical.email) {
+      const email = rows.map((r) => r.email).find((e): e is string => !!e);
+      if (email) {
+        await db.update(usersTable).set({ email }).where(eq(usersTable.id, canonical.id));
+        canonical = (await getUserById(canonical.id)) ?? canonical;
+      }
+    }
+
+    results.push({ canonicalId: canonical.id, canonicalUsername: canonical.username, mergedIds, googleOauthId: canonical.googleOauthId });
+  }
+
+  return results;
+}
+
+/** Google display name as username, suffixed until free (ignoring excludeUserId). */
 async function uniqueUsernameFromName(name: string, excludeUserId?: number): Promise<string> {
   let username = name;
   for (let attempts = 0; attempts < 10; attempts++) {
