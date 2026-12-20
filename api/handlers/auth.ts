@@ -3,7 +3,7 @@ import { SignJWT, jwtVerify } from "jose";
 import { config } from "../config";
 import { createAccessToken, createRefreshToken, verifyRefreshToken, access_secret } from "../utils/jwt";
 import { db } from "../db";
-import { eq, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, ne } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import { generateState, OAuth2Client } from "oslo/oauth2"
 import { getStoredToken, revokeToken, revokeTokenFamily, storeRefreshToken } from "../utils/tokenStore";
@@ -454,47 +454,210 @@ export async function getRedirectUrl(request?: Request): Promise<Response> {
 }
 
 /**
- * Find the account a Google identity belongs to. Exact ID match first.
- * Accounts created before googleOauthId became text stored Google's
- * 21-digit ID in an integer column, where it overflowed int64 and was
- * rounded (the migration's CAST preserved e.g. "1.17534479513568e+20"),
- * so an exact match can never find them. For those lossy rows, fall back
- * to a numeric comparison with a relative tolerance (distinct Google IDs
- * differ far earlier than 1e-9 relative), then to a verified email match
- * when the stored ID is missing or lossy. Fuzzy/email hits heal the row
- * back to the exact Google ID so later logins match exactly.
+ * Find all accounts that may belong to a Google identity. Exact ID matches
+ * come first. Accounts created before googleOauthId became text stored
+ * Google's 21-digit ID in an integer column, where it overflowed int64 and
+ * was rounded (the migration's CAST preserved e.g. "1.17534479513568e+20"),
+ * so an exact match can miss them. For those lossy rows, fall back to a
+ * numeric comparison with a relative tolerance (distinct Google IDs differ
+ * far earlier than 1e-9 relative). A verified email match is used only when
+ * no ID-based candidates exist and the stored ID is missing or lossy, to
+ * avoid merging two genuinely different Google accounts that share an email.
  */
-async function findGoogleUser(googleId: string, email?: string | null): Promise<UserRow | undefined> {
-  const [exact] = await db.select().from(usersTable)
-    .where(eq(usersTable.googleOauthId, googleId)).limit(1);
-  if (exact) return exact;
-
+async function findGoogleUserCandidates(googleId: string, email?: string | null): Promise<UserRow[]> {
   const linked = await db.select().from(usersTable)
     .where(isNotNull(usersTable.googleOauthId));
   const incoming = Number(googleId);
+  const byId = new Map<number, UserRow>();
   const isLossy = (stored: string) => !/^\d+$/.test(stored);
 
-  if (Number.isFinite(incoming) && incoming !== 0) {
-    for (const row of linked) {
-      const stored = row.googleOauthId!;
-      if (!isLossy(stored)) continue;
+  for (const row of linked) {
+    const stored = row.googleOauthId!;
+    if (stored === googleId) {
+      byId.set(row.id, row);
+      continue;
+    }
+    if (isLossy(stored) && Number.isFinite(incoming) && incoming !== 0) {
       const storedNum = Number(stored);
-      if (!Number.isFinite(storedNum)) continue;
-      if (Math.abs(storedNum - incoming) / Math.abs(incoming) < 1e-9) {
-        await db.update(usersTable).set({ googleOauthId: googleId }).where(eq(usersTable.id, row.id));
-        return { ...row, googleOauthId: googleId };
+      if (Number.isFinite(storedNum) && Math.abs(storedNum - incoming) / Math.abs(incoming) < 1e-9) {
+        byId.set(row.id, row);
       }
     }
   }
 
-  if (email) {
-    const match = linked.find((u) => u.email?.toLowerCase() === email.toLowerCase());
-    if (match && (!match.googleOauthId || isLossy(match.googleOauthId))) {
-      await db.update(usersTable).set({ googleOauthId: googleId }).where(eq(usersTable.id, match.id));
-      return { ...match, googleOauthId: googleId };
+  if (byId.size === 0 && email) {
+    for (const row of linked) {
+      const stored = row.googleOauthId;
+      if (row.email?.toLowerCase() === email.toLowerCase() && (!stored || isLossy(stored))) {
+        byId.set(row.id, row);
+      }
     }
   }
-  return undefined;
+  return [...byId.values()];
+}
+
+function isGeneratedDeviceUsername(username: string): boolean {
+  return /^device_[0-9a-f]{8}$/.test(username);
+}
+
+function pickCanonicalGoogleUser(candidates: UserRow[], linkUserId?: number): UserRow {
+  return [...candidates].sort((a, b) => {
+    const aDevice = isGeneratedDeviceUsername(a.username) ? 1 : 0;
+    const bDevice = isGeneratedDeviceUsername(b.username) ? 1 : 0;
+    if (aDevice !== bDevice) return aDevice - bDevice;
+    if (linkUserId != null) {
+      if (a.id === linkUserId && b.id !== linkUserId) return 1;
+      if (b.id === linkUserId && a.id !== linkUserId) return -1;
+    }
+    return a.id - b.id;
+  })[0]!;
+}
+
+/**
+ * Collapse all rows belonging to the same Google identity into one canonical
+ * account, healing its googleOauthId to the exact ID. This repairs the
+ * corrupted state left by the pre-fix callback, where the exact Google ID was
+ * attached to a throwaway device_xxxx row while the real legacy account kept a
+ * lossy ID (different string, so both rows coexisted under the UNIQUE column).
+ */
+async function resolveGoogleUser(googleId: string, email?: string | null, linkUserId?: number): Promise<UserRow | undefined> {
+  const candidates = await findGoogleUserCandidates(googleId, email);
+  if (candidates.length === 0) return undefined;
+
+  let canonical = pickCanonicalGoogleUser(candidates, linkUserId);
+  for (const other of candidates) {
+    if (other.id === canonical.id) continue;
+    canonical = await mergeUsers(canonical, other);
+  }
+
+  const updates: Partial<typeof usersTable.$inferInsert> = {};
+  if (canonical.googleOauthId !== googleId) updates.googleOauthId = googleId;
+  if (email && canonical.email !== email) updates.email = email;
+  if (Object.keys(updates).length > 0) {
+    await db.update(usersTable).set(updates).where(eq(usersTable.id, canonical.id));
+    canonical = (await getUserById(canonical.id)) ?? ({ ...canonical, ...updates } as UserRow);
+  }
+  return canonical;
+}
+
+function googleIdClusterKey(row: UserRow): string | null {
+  const id = row.googleOauthId;
+  if (!id) return null;
+  const n = Number(id);
+  if (Number.isFinite(n) && n !== 0) return `num:${n.toPrecision(15)}`;
+  return null;
+}
+
+/**
+ * One-off repair for users already corrupted by the pre-fix callback: scan for
+ * Google-linked rows that belong to the same identity (a lossy/non-canonical ID
+ * that numeric-matches another row's exact ID, or the same verified email where
+ * an ID is missing/lossy) and merge them into a single canonical account.
+ * Safe to run repeatedly; real logins also self-heal after the callback fix.
+ */
+export async function reconcileGoogleUsers(options?: { dryRun?: boolean }): Promise<
+  Array<{ canonicalId: number; canonicalUsername: string; mergedIds: number[]; googleOauthId: string | null }>
+> {
+  const dryRun = options?.dryRun ?? false;
+  const linked = await db.select().from(usersTable).where(isNotNull(usersTable.googleOauthId));
+  const clusters = new Map<string, UserRow[]>();
+
+  for (const row of linked) {
+    const key = googleIdClusterKey(row);
+    if (!key) continue;
+    const group = clusters.get(key) ?? [];
+    group.push(row);
+    clusters.set(key, group);
+  }
+
+  // Also cluster by verified email when an ID is missing/lossy, but never group
+  // rows that carry different canonical (exact digit) Google IDs.
+  const byId = new Map(linked.map((r) => [r.id, r]));
+  for (const row of linked) {
+    const stored = row.googleOauthId;
+    if (!row.email || (stored && /^\d+$/.test(stored))) continue;
+    const key = `email:${row.email.toLowerCase()}`;
+    const group = clusters.get(key) ?? [];
+    group.push(row);
+    clusters.set(key, group);
+  }
+
+  // Merge overlapping clusters (e.g. email bridges to an ID cluster).
+  const parent = new Map<number, number>();
+  const find = (x: number): number => {
+    const p = parent.get(x) ?? x;
+    if (p !== x) parent.set(x, find(p));
+    return parent.get(x) ?? x;
+  };
+  const union = (a: number, b: number) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent.set(rb, ra);
+  };
+  for (const row of linked) parent.set(row.id, row.id);
+  for (const group of clusters.values()) {
+    for (let i = 1; i < group.length; i++) union(group[0]!.id, group[i]!.id);
+  }
+
+  const mergedGroups = new Map<number, number[]>();
+  for (const row of linked) {
+    const root = find(row.id);
+    const group = mergedGroups.get(root) ?? [];
+    group.push(row.id);
+    mergedGroups.set(root, group);
+  }
+
+  const results: Array<{ canonicalId: number; canonicalUsername: string; mergedIds: number[]; googleOauthId: string | null }> = [];
+  for (const ids of mergedGroups.values()) {
+    const rows = ids.map((id) => byId.get(id)).filter((r): r is UserRow => !!r);
+    if (rows.length < 2) continue;
+
+    // Do not merge accounts that both have different canonical exact IDs.
+    const exactIds = [...new Set(rows.map((r) => r.googleOauthId).filter((id): id is string => !!id && /^\d+$/.test(id)))];
+    if (exactIds.length > 1) {
+      console.warn("[reconcileGoogleUsers] skipping cluster with conflicting exact Google IDs", exactIds);
+      continue;
+    }
+
+    const exactId = exactIds[0] ?? null;
+    let canonical = pickCanonicalGoogleUser(rows);
+    const mergedIds: number[] = [];
+
+    if (dryRun) {
+      for (const other of rows) {
+        if (other.id !== canonical.id) mergedIds.push(other.id);
+      }
+      results.push({ canonicalId: canonical.id, canonicalUsername: canonical.username, mergedIds, googleOauthId: exactId ?? canonical.googleOauthId });
+      continue;
+    }
+
+    for (const other of rows) {
+      if (other.id === canonical.id) continue;
+      canonical = await mergeUsers(canonical, other);
+      mergedIds.push(other.id);
+    }
+
+    // Heal to the canonical exact ID (or keep the best available) after orphans
+    // have released the unique value.
+    const healId = exactId ?? rows.map((r) => r.googleOauthId).find((id): id is string => !!id && /^\d+$/.test(id)) ?? canonical.googleOauthId;
+    if (healId && canonical.googleOauthId !== healId) {
+      await db.update(usersTable).set({ googleOauthId: healId }).where(eq(usersTable.id, canonical.id));
+      canonical = (await getUserById(canonical.id)) ?? canonical;
+    }
+
+    // Backfill verified email from any merged row if canonical lacks one.
+    if (!canonical.email) {
+      const email = rows.map((r) => r.email).find((e): e is string => !!e);
+      if (email) {
+        await db.update(usersTable).set({ email }).where(eq(usersTable.id, canonical.id));
+        canonical = (await getUserById(canonical.id)) ?? canonical;
+      }
+    }
+
+    results.push({ canonicalId: canonical.id, canonicalUsername: canonical.username, mergedIds, googleOauthId: canonical.googleOauthId });
+  }
+
+  return results;
 }
 
 /** Google display name as username, suffixed until free (ignoring excludeUserId). */
@@ -512,6 +675,9 @@ async function mergeUsers(canonical: UserRow, orphan: UserRow): Promise<UserRow>
   if (canonical.id === orphan.id) return canonical;
   await db.run(sql`PRAGMA foreign_keys=OFF`);
   try {
+    // Free unique values (googleOauthId, email) held by the orphan so the
+    // canonical row can be healed to the exact identity after the merge.
+    await db.update(usersTable).set({ googleOauthId: null, email: null }).where(eq(usersTable.id, orphan.id));
     await db.update(resourcesTable).set({ owner: canonical.username }).where(eq(resourcesTable.owner, orphan.username));
     await db.update(devicesTable).set({ userId: canonical.id }).where(eq(devicesTable.userId, orphan.id));
     await db.update(refreshTokensTable).set({ userId: canonical.id }).where(eq(refreshTokensTable.userId, orphan.id));
@@ -553,21 +719,28 @@ export async function googleOAuthCallback(req: Request): Promise<Response> {
   const { name, id, email } = res as GoogleUser
   const googleId = String(id)
 
-  const googleUser = await findGoogleUser(googleId, email);
-
   const linkUser = await userFromLinkCookie(req);
+  // Resolve and collapse every account that belongs to this Google identity
+  // (including the corrupted lossy+exact duplicate split) before linking.
+  const googleUser = await resolveGoogleUser(googleId, email, linkUser?.id);
+  // The link user may have been merged away as a duplicate candidate.
+  const liveLinkUser = linkUser ? ((await getUserById(linkUser.id)) ?? null) : null;
   let target: UserRow;
 
-  if (linkUser && (!googleUser || googleUser.id === linkUser.id)) {
-    // Attach Google to the current (device) account; resources stay put.
+  if (liveLinkUser && (!googleUser || googleUser.id === liveLinkUser.id)) {
+    // Attach Google to the current account (or keep the resolved account).
+    const base = googleUser ?? liveLinkUser;
+    // Free the exact Google ID if a duplicate row still holds it (it would
+    // have been merged above, but be defensive against races/manual drift).
+    await db.update(usersTable).set({ googleOauthId: null }).where(and(eq(usersTable.googleOauthId, googleId), ne(usersTable.id, base.id)));
     const [updated] = await db.update(usersTable)
-      .set({ googleOauthId: googleId, email: email ?? linkUser.email, kind: "google" })
-      .where(eq(usersTable.id, linkUser.id)).returning();
-    target = updated!;
+      .set({ googleOauthId: googleId, email: email ?? base.email, kind: "google" })
+      .where(eq(usersTable.id, base.id)).returning();
+    target = updated ?? base;
     // A generated device_xxxx username is not an identity — adopt the
     // Google display name so the account shows the person, and carry the
     // device account's resources over to the new name.
-    if (name && /^device_[0-9a-f]{8}$/.test(target.username)) {
+    if (name && isGeneratedDeviceUsername(target.username)) {
       const newUsername = await uniqueUsernameFromName(name, target.id);
       if (newUsername !== target.username) {
         await db.run(sql`PRAGMA foreign_keys=OFF`);
@@ -580,21 +753,31 @@ export async function googleOAuthCallback(req: Request): Promise<Response> {
         target = (await getUserById(target.id)) ?? target;
       }
     }
-  } else if (linkUser && googleUser) {
+  } else if (liveLinkUser && googleUser) {
     // This Google account already exists separately: merge the device
     // account's resources/devices/sessions into it.
-    target = await mergeUsers(googleUser, linkUser);
-  } else if (googleUser) {
-    if (email && googleUser.email !== email) {
-      await db.update(usersTable).set({ email }).where(eq(usersTable.id, googleUser.id));
+    target = await mergeUsers(googleUser, liveLinkUser);
+    if (email && target.email !== email) {
+      await db.update(usersTable).set({ email }).where(eq(usersTable.id, target.id));
+      target = (await getUserById(target.id)) ?? target;
     }
+  } else if (googleUser) {
+    // Either no link user, or the link user was already merged into the
+    // canonical Google account during duplicate resolution.
     target = googleUser;
   } else {
     const username = await uniqueUsernameFromName(name);
-    const [created] = await db.insert(usersTable)
-      .values({ username, kind: "google", password: null, googleOauthId: googleId, email: email ?? null })
-      .returning();
-    target = created!;
+    // A concurrent first-login for the same Google ID could win the insert.
+    try {
+      const [created] = await db.insert(usersTable)
+        .values({ username, kind: "google", password: null, googleOauthId: googleId, email: email ?? null })
+        .returning();
+      target = created!;
+    } catch {
+      const raced = await resolveGoogleUser(googleId, email);
+      if (!raced) throw new Error("Google OAuth user creation failed");
+      target = raced;
+    }
   }
 
   return sessionResponse(req, target, {
