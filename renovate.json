@@ -1,11 +1,9 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
-  "onboarding": false,
-  "requireConfig": "optional",
-  "repositories": ["Theacebutler/LinkIng"],
   "includePaths": ["api/**", "frontend/**", ".github/workflows/**"],
   "branchPrefix": "renovate/",
+  "separateMajorMinor": false,
   "dependencyDashboard": {
     "enabled": false
   },
