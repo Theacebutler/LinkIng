@@ -4,6 +4,7 @@
   "onboarding": false,
   "requireConfig": "optional",
   "repositories": ["Theacebutler/LinkIng"],
+  "includePaths": ["api/**", "frontend/**", ".github/workflows/**"],
   "branchPrefix": "renovate/",
   "dependencyDashboard": {
     "enabled": false
