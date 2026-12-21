@@ -1,0 +1,5 @@
+{
+  "repositories": ["Theacebutler/LinkIng"],
+  "onboarding": false,
+  "requireConfig": "optional"
+}
