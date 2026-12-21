@@ -3,8 +3,11 @@
   "extends": ["config:recommended"],
   "onboarding": false,
   "requireConfig": "optional",
+  "repositories": ["Theacebutler/LinkIng"],
   "branchPrefix": "renovate/",
-  "dependencyDashboard": false,
+  "dependencyDashboard": {
+    "enabled": false
+  },
   "packageRules": [
     {
       "matchPackageNames": ["*"],
