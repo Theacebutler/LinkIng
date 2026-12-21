@@ -59,7 +59,7 @@ following endpoint:
 ]
 ```
 
-You get the `key` and `owner` from the [website](https://linking.acbutler.dev),
+You get the `key` and `owner` from the [website](https://linking.acbutler.dev).
 
 ## Contributing
 
